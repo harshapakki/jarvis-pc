@@ -1046,8 +1046,10 @@ A drawing stays until the user clears it or the window changes; your next drawin
         allowed(checkOpen(t, HOME, { executable: isFile }));
         agentChangesScreen();
         lastRead = null; // an app or page comes to the front: act_in_app's "front" isn't the window read before any more
-        // mailto: has no //, but it's a link too (it used to be taken for an app name and fail).
-        const isUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^mailto:/i.test(t), isPath = /^[~/.]/.test(t) || /^[a-z]:\\/i.test(t);
+        // mailto: and settings links have no //, but they're links too (mailto: used to be taken for an app name and fail).
+        const isSettings = /^(?:ms-settings|x-apple\.systempreferences):/i.test(t);
+        if (isSettings) app = undefined; // only the Settings app opens these
+        const isUrl = isSettings || /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^mailto:/i.test(t), isPath = /^[~/.]/.test(t) || /^[a-z]:\\/i.test(t);
         let r;
         const inApp = app && ['darwin', 'win32'].includes(process.platform) && (isUrl || isPath) ? ['-a', String(app)] : [];
         if (process.platform === 'darwin') r = await run('open', isUrl || isPath ? [...inApp, isPath ? expand(t) : t] : ['-a', t]);
