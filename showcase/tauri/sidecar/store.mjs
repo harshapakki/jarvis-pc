@@ -122,6 +122,12 @@ export function forProvider(messages, from, to) {
   if (!from || from === to) return messages;
   return messages.map((m) => (m.role === 'assistant' && Array.isArray(m.content) ? { ...m, content: m.content.filter((p) => p.type !== 'thinking') } : m));
 }
+/** Without Claude's thinking blocks, for a request whose earlier messages were edited (a fresh live block, trimmed
+ *  results): Claude refuses a block when anything before it changed, and takes a history with none of them. */
+export function withoutThinking(messages) {
+  const thinks = (p) => p.type === 'thinking' || (p.type === 'raw' && /^(redacted_)?thinking$/.test(p.data?.type));
+  return messages.map((m) => (m.role === 'assistant' && Array.isArray(m.content) && m.content.some(thinks) ? { ...m, content: m.content.filter((p) => !thinks(p)) } : m));
+}
 
 // ---------- context budget ----------
 

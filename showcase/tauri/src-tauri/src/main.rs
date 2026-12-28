@@ -39,6 +39,8 @@ const ONBOARDING_LABEL: &str = "onboarding";
 const PANEL_LABEL: &str = "panel";
 /// When the panel last hid because it lost focus: a click on the icon that caused it mustn't reopen it.
 static PANEL_BLURRED: Mutex<Option<Instant>> = Mutex::new(None);
+/// The panel's folder dialog is open: it takes the focus, and the panel has to stay for the choice to land in.
+static PANEL_PICKING: AtomicBool = AtomicBool::new(false);
 /// Counts opens, so a close that's still playing its animation can tell it was opened again and stay up.
 static PANEL_GEN: AtomicUsize = AtomicUsize::new(0);
 /// The close animation is playing (the window is still on screen, but on its way out).
@@ -599,13 +601,28 @@ fn panel_hide(app: AppHandle) {
 /// dialog permission. The chosen folder's full path, or None when it's cancelled. Async, so the wait isn't on the
 /// main thread (the dialog itself runs there).
 #[tauri::command]
-async fn pick_folder(app: AppHandle, title: Option<String>, start: Option<String>) -> Option<String> {
+async fn pick_folder(app: AppHandle, window: WebviewWindow, title: Option<String>, start: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     let mut d = app.dialog().file().set_title(title.unwrap_or_else(|| "Choose a folder".into()));
+    // Windows: owned by the window that asked, so it opens above it (the panel is always on top).
+    #[cfg(windows)]
+    {
+        d = d.set_parent(&window);
+    }
     if let Some(s) = start.filter(|s| std::path::Path::new(s).is_dir()) {
         d = d.set_directory(s);
     }
-    d.blocking_pick_folder()?.into_path().ok().map(|p| p.to_string_lossy().into_owned())
+    let panel = window.label() == PANEL_LABEL;
+    if panel {
+        PANEL_PICKING.store(true, Ordering::SeqCst);
+    }
+    let picked = d.blocking_pick_folder();
+    if panel {
+        // Focus first: the blur it may still report belongs to the dialog.
+        let _ = window.set_focus();
+        PANEL_PICKING.store(false, Ordering::SeqCst);
+    }
+    picked?.into_path().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Closes the guide without the drop-in (the chat-only guide is done).
@@ -778,6 +795,9 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                     let app2 = app.clone();
                     w.on_window_event(move |e| {
                         if let tauri::WindowEvent::Focused(false) = e {
+                            if PANEL_PICKING.load(Ordering::SeqCst) {
+                                return;
+                            }
                             *PANEL_BLURRED.lock().unwrap() = Some(Instant::now());
                             hide_panel(&app2, "blur");
                         }

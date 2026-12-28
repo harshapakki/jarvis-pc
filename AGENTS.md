@@ -59,6 +59,8 @@ curl installers`. Types: ✨ feat · 🐛 fix · 🔧 chore · ♻️ refactor �
   When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which
   `.github/workflows/update-feed.yml` writes whenever a release is published; downloads go through the API.
 
+- That signed feed is off in this build (`UPDATES_ENABLED` in `main.rs`). Check for updates (`sidecar/updates.mjs`) compares the
+  version with the newest published GitHub release of `UPDATE_REPO` and links to it, so tags must be `vX.Y.Z`.
 - CI lives in `.github/workflows/ci.yml` and must stay green.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.

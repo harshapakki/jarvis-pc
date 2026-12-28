@@ -991,6 +991,8 @@
     };
   }
   // What I may do, and when I start.
+  const updateLine = (u) => (u.available ? `Jarvis ${u.available} is out` : u.checking ? 'Asking GitHub' : u.result?.other ? `Jarvis ${u.result.other} is out, but not for this computer yet`
+    : u.result?.ok === false ? u.result.error : u.result?.ok ? "You're up to date" : 'I look for new versions on GitHub');
   function generalPage() {
     return [
       group('General', 'What I may do, and when I start.', null,
@@ -1007,6 +1009,10 @@
           el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory with your other computer' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
           state.sync.dir ? [state.sync.paused ? link('Sync anyway', () => act('syncallow'), { k: 'syncallow', danger: true, aria: 'Sync anyway, removing those items on every computer' }) : null,
             link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })) : null),
+      el('div', { className: 'setting' },
+        el('span', {}, 'Updates', el('small', { className: 'wrap', role: 'status', textContent: updateLine(state.update) })),
+        state.update.available ? link(`Get Jarvis ${state.update.available}`, () => act('install_update'), { k: 'install_update', aria: `Open the download page for Jarvis ${state.update.available}` })
+          : link(state.update.checking ? 'Checking…' : 'Check for updates', () => act('update'), { k: 'update', disabled: state.update.checking })),
       // Help (it was on the About page): the setup guide, the logs and a diagnostics file to send.
       group('Help', null, null,
         el('div', { className: 'links' },
@@ -1032,13 +1038,14 @@
   const SB_STATUS = { found: 'Found', missing: 'Missing', 'will create': 'Will create' };
   const sepOf = (p) => (/^[a-z]:\\/i.test(p) || (p.includes('\\') && !p.includes('/')) ? '\\' : '/');
   const joinPath = (dir, name) => (dir && name ? `${dir.replace(/[\\/]+$/, '')}${sepOf(dir)}${name}` : '');
+  const insideOf = (p, dir) => !!dir && [`${dir}/`, `${dir}\\`].some((d) => p.toLowerCase().startsWith(d.toLowerCase()));
   // The page's own copy of what's being set: the mode, the locations typed or found, the ones chosen by hand (never
   // refilled), the new one's parent and name, and the sidecar's last check (seq: only the latest answer counts).
   function sbInit() {
     const b = state.secondBrain ?? {}, saved = b.saved ?? {}, using = b.using ?? {};
     const form = Object.fromEntries(SB_LOCS.map(([k]) => [k, saved[k] || using[k] || '']));
     // A new one starts as ~/Desktop/<First> OS (the sidecar's name for it, the setup guide's default too); both can be changed.
-    ui.sb = { savedKey: JSON.stringify(b.saved ?? null), mode: 'existing', form, over: new Set(SB_LOCS.map(([k]) => k).filter((k) => k !== 'root' && saved[k])), parent: b.home ? joinPath(b.home, 'Desktop') : '', name: b.name || 'Second Brain', status: null, found: {}, seq: 0, fill: false };
+    ui.sb = { savedKey: JSON.stringify(b.saved ?? null), mode: 'existing', form, over: new Set(SB_LOCS.map(([k]) => k).filter((k) => k !== 'root' && saved[k])), parent: b.desktop || (b.home ? joinPath(b.home, 'Desktop') : ''), name: b.name || 'Second Brain', status: null, found: {}, seq: 0, fill: false };
     if (form.root) sbCheck();
   }
   function sbCheck(fill = false) {
@@ -1065,6 +1072,8 @@
     const sb = ui.sb, label = SB_LOCS.find(([x]) => x === k)[1];
     const dir = await pickFor(k === 'root' ? 'Choose your second brain folder' : `Choose the ${label.toLowerCase()} folder`, sb.form[k] || sb.form.root);
     if (!dir) return;
+    // Another root: what was in the old one goes with it (it would keep me on the old notes); folders elsewhere stay.
+    if (k === 'root' && dir !== sb.form.root) for (const x of [...sb.over]) if (!sb.form[x] || insideOf(sb.form[x], sb.form.root)) sb.over.delete(x);
     sb.form[k] = dir;
     if (k === 'root') { for (const [x] of SB_LOCS) if (x !== 'root' && !sb.over.has(x)) sb.form[x] = ''; } else sb.over.add(k);
     render(`sbpick:${k}`); sbCheck(k === 'root');

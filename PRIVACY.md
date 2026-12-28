@@ -24,7 +24,11 @@ key) receives:
 **Fish Audio** or **Google** (Gemini), whichever you pick as the voice, receives the text of each reply to speak it, only if spoken replies are on. It uses your own key for that service (for Gemini, the Gemini key you added for the AI is used unless you save a separate one for the voice).
 
 **GitHub** is used to download a skill when you ask Jarvis to install one
-(the link you gave, or the page it found for it).
+(the link you gave, or the page it found for it). Jarvis also asks it for the newest Jarvis release shortly after it
+starts, every 6 hours, and when you press Check for updates.
+
+**models.dev** is asked for its public list of AI models at launch and about every 6 hours, if you use Claude, ChatGPT or
+Gemini, so new models show up. Nothing about you is in the request.
 
 **Hugging Face** is used once, on Windows and Linux, to download the speech model.
 

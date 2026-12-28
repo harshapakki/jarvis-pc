@@ -12,6 +12,8 @@ import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, c
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
+import { createNewModels, isNewModel, NEW_MODEL_PROVIDERS } from './newmodels.mjs';
+import { checkRelease, UPDATE_REPO } from './updates.mjs';
 import {
   AUTH_PROVIDERS, AuthStorage, OPENAI_CHATGPT_KEY, apiKeyStorageKeys, claudeCodeEnv, dualAuthProvider, ensureClaudeCodeBinary, getAuthStorageKeys, getContextWindow, getDefaultModel, getModel,
   getModelsForProvider, getSupportedThinkingLevels, loginChatGPT, ollamaServedContext, parseLocalModelId, pointScale, registerRuntimeModels, resolveClaudeCodeBinary, revokeChatGPTSignIn, signInWithClaudeCode,
@@ -27,7 +29,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
-  touchFacts, forDisk, forProvider, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
+  touchFacts, forDisk, forProvider, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, withoutThinking, writeJson,
 } from './store.mjs';
 import { foldInput, foldPrompt, memoryFacts, oneAtATime, oneShot, parseBrain, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
 import { briefNote } from './brief.mjs';
@@ -69,7 +71,7 @@ import { createMcp, createMcpTools } from './mcp.mjs';
 import { createLiveBrain } from './livebrain.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
-import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
+import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, desktopDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { z } from 'zod';
 
@@ -97,7 +99,6 @@ const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({
 const sayOut = say;
 
 const VERSION = process.env.JARVIS_VERSION || '0.0.0';
-const UPDATE_REPO = 'harshapakki/jarvis-pc';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
 const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }));
@@ -426,11 +427,15 @@ const BIND = Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((
 const auth = openAuth();
 // OpenRouter's and OpenCode's full model lists (gg-core ships only a few of each), cached next to the sessions.
 const catalogs = createCatalogs({ auth, dir: STORE_DIR });
+// Claude, ChatGPT and Gemini models released since this build (only the packaged app looks: tests keep to the built-in ones).
+const newModels = createNewModels({ dir: STORE_DIR });
+const PACKAGED = !!process.env.JARVIS_VERSION;
 // Reads the stale lists of connected providers (or just `only`, right after its key is saved) and updates the menu.
 function refreshCatalogs(only) {
-  const read = only ? catalogs.refresh(only) : catalogs.refreshStale(CATALOG_PROVIDERS.filter((p) => signedIn.get(p)));
+  const on = (list) => list.filter((p) => signedIn.get(p));
+  const read = only ? catalogs.refresh(only) : Promise.all([catalogs.refreshStale(on(CATALOG_PROVIDERS)), PACKAGED && newModels.refreshStale(on(NEW_MODEL_PROVIDERS))]);
   read.then((changed) => {
-    if (!changed) return;
+    if (![changed].flat().some(Boolean)) return;
     const before = config.model;
     ensureModel();
     if (config.model !== before) agent = null;
@@ -537,6 +542,8 @@ async function removeServer(id) {
 // Some models run on only one kind of key (Kimi K2.8 Preview on a Kimi Code plan key, MiMo UltraSpeed on API Credits).
 const canRun = (p, id) => !!signedIn.get(p) && seesImages(p, id) && getAuthStorageKeys(p, id).some((k) => k === p || storedKeys.has(k));
 const runnable = (p) => getModelsForProvider(p).filter((m) => canRun(p, m.id));
+// For the menus: the ones newer than this build first.
+const listed = (p) => runnable(p).sort((a, b) => isNewModel(b.id) - isNewModel(a.id));
 function ensureModel() {
   if (config.provider && getModel(config.model) && canRun(config.provider, config.model)) return true;
   // A local model stays picked while its server is closed; the request says to open it.
@@ -1000,7 +1007,7 @@ async function agentModel(override) {
   return {
     provider, model, route: cc ? 'claude-code' : 'api', cc: cc ?? undefined,
     thinking: thinkingFor(slot, provider, model),
-    baseUrl: c.baseUrl, modelInfo: provider === 'local' ? m : undefined, budget: Math.round(getContextWindow(model, { provider }) * 0.6),
+    baseUrl: c.baseUrl, modelInfo: provider === 'local' || isNewModel(model) ? m : undefined, budget: Math.round(getContextWindow(model, { provider }) * 0.6),
   };
 }
 let agentRoute = null;
@@ -1031,7 +1038,8 @@ function makeAgent(cc) {
     transformContext: (msgs, o) => {
       const fitted = fitContext(msgs, { budgetTokens: requestBudget(), force: o?.force });
       // Fresh live block every call, on the newest user message; older copies are dropped.
-      const out = withLive(fitted);
+      const live = withLive(fitted);
+      const out = !cc && config.provider === 'anthropic' ? withoutThinking(live) : live;
       touchFacts(lastFactIds);
       return out;
     },
@@ -1970,15 +1978,24 @@ function onLoginStatus(m) {
 }
 function setLogin(on) { login.asked = true; send({ type: 'login_item', on }); }
 
-// The app checks the signed feed and installs (Rust: update()); this side decides what to say and offers the menu item.
-// page: this copy can't replace itself (Linux, installed from a .deb or .rpm), so "install" opens the download page.
-const update = { available: null, told: null, manual: false, installing: false, checking: false, result: null, page: false, done: null };
+// The newest GitHub release is compared with this version (updates.mjs); this side decides what to say and offers the
+// menu item, which opens the release's page (page: true). The app's own installer (Rust: update()) needs a signed feed
+// and stays off without one.
+const update = { available: null, told: null, manual: false, installing: false, checking: false, result: null, page: false, done: null, url: null };
+let updateCheck = null;
 function checkUpdates(manual = false) {
-  update.manual = manual;
+  if (!manual && !PACKAGED) return;
+  update.manual = update.manual || manual;
   if (manual) { update.checking = true; update.result = null; panel(); }
-  send({ type: 'update', install: false });
+  updateCheck ??= checkRelease({ version: VERSION })
+    .then((r) => onUpdateStatus({ ...r, page: true }), (e) => onUpdateStatus({ state: 'error', error: String(e?.cause?.message ?? e?.message ?? e) }))
+    .finally(() => { updateCheck = null; });
 }
 function installUpdate() {
+  if (update.page && update.url) {
+    openUrl(update.url);
+    return say(`I opened the download page for Jarvis ${update.available}. Install it the way you installed me.`, 'happy');
+  }
   if (update.installing) return;
   update.installing = true; menu();
   send({ type: 'update', install: true });
@@ -1998,7 +2015,13 @@ function onUpdateStatus(m) {
   } else if (m.state === 'none') {
     update.available = null; update.manual = false;
     if (manual) say(`You're up to date (${VERSION}).`, 'happy');
+  } else if (m.state === 'available' && m.installer === false) {
+    // Out, but not for this computer: said only when they asked, and offered nowhere.
+    update.available = null; update.manual = false; menu();
+    update.result = { ok: true, at: Date.now(), other: m.version }; panel();
+    if (manual) say(`Jarvis ${m.version} is out, but it has no installer for this computer yet.`, 'concerned');
   } else if (m.state === 'available') {
+    update.url = m.url ?? null;
     update.available = m.version; update.page = !!m.page; update.manual = false; menu();
     // Say it once per version; the menu item stays until it's installed.
     if (manual || update.told !== m.version) {
@@ -2254,9 +2277,10 @@ let panelTab = null;
 function openPanel(tab) { panelTab = tab; send({ type: 'panel_show' }); if (panelOpen) panel(); }
 const panelNote = (text, bad = false, p = null) => panelOpen && send({ type: 'panel', msg: { kind: 'note', text, bad, ...(p ? linked(p) : {}) } });
 // The Second brain page: what's saved, the locations in use (found in root where unset) and what's in them.
+const DESKTOP = desktopDir(HOME); // the real one (OneDrive may have moved it)
 function brainState() {
   const saved = migrateBrain(config.secondBrain), using = brain();
-  return { saved, using, missing: !!saved && !using, found: using ? layoutFound(brainLayout(using)) : [], home: HOME, name: BRAIN_NAME };
+  return { saved, using, missing: !!saved && !using, found: using ? layoutFound(brainLayout(using)) : [], home: HOME, desktop: DESKTOP, name: BRAIN_NAME };
 }
 // The page's messages: check (the status of each location typed, and what root holds), save (an existing folder,
 // with any location chosen by hand) and create (a new one: folders and starter files, never over a file).
@@ -2325,7 +2349,7 @@ function panelState() {
         signedIn: !!oauthOn.get(p), keySaved: !!meta && apiKeyStorageKeys(p).some((k) => storedKeys.has(k)),
         // Kimi and Xiaomi: which kind of key is being added (plan or pay-per-token).
         kinds: meta && keyKinds(meta).length > 1 ? keyKinds(meta).map(([id, label, billing]) => ({ id, label, billing })) : null,
-        models: on ? runnable(p).map((mm) => ({ id: mm.id, name: mm.name, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
+        models: on ? listed(p).map((mm) => ({ id: mm.id, name: mm.name, levels: mm.supportsThinking ? levelsOf(p, mm.id) : [] })) : [],
       };
     }),
     // The Model page's local rows: each server, connected or not, and why its models aren't in the menu.
@@ -3096,8 +3120,10 @@ if (oauthOn.get('anthropic')) claudeCode.start();
 // Before ensureModel, so a local model that's picked is still there (and an OpenRouter or OpenCode one).
 if (signedIn.get('local')) await syncLocal();
 await catalogs.load();
+if (PACKAGED) newModels.load();
 ensureModel();
 refreshCatalogs();
+setInterval(() => refreshCatalogs(), 3600_000); // each list is only read again once it's 6 hours old
 // The first request after launch gets a warm Claude Code too.
 if (config.onboarded) warmUp();
 // Due commitments turn into a nudge, but only when Sidekick isn't mid-conversation.

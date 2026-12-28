@@ -22,6 +22,8 @@ const SPARE_IDLE_MS = 5 * 60_000; // a warm process unused this long is let go (
 
 export const stripToolPrefix = (name) => (name.startsWith(TOOL_PREFIX) ? name.slice(TOOL_PREFIX.length) : name);
 export const effortForThinking = (level) => (!level ? undefined : level === 'ultra' ? 'max' : level);
+// Claude models that refuse "no thinking" with a 400: all of them since Opus 5.5 except Haiku, and every Fable.
+export const mustThink = (model) => { const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-fast)?$/.exec(String(model ?? '')); return !!m && m[1] !== 'haiku' && (m[1] === 'fable' || +m[2] > 5 || (+m[2] === 5 && +(m[3] ?? 0) >= 5)); };
 
 // ---------- events: SDK messages → gg-agent events and our transcript ----------
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -342,7 +344,7 @@ export function closeSpare() {
 function sdkOptions(o, resume, link) {
   const bridge = createToolBridge({ tools: o.tools ?? [], signal: () => link.signal, onEvent: (event) => link.onEvent?.(event) });
   const abortController = new AbortController();
-  const effort = effortForThinking(o.thinking);
+  const effort = effortForThinking(o.thinking) ?? (mustThink(o.model) ? 'low' : undefined);
   const options = {
     cwd: o.cwd,
     model: o.model,
