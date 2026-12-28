@@ -24,6 +24,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Beside the build, so one run shows both. Every test runs even after one fails, and all the failures are listed.
+  test:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: showcase/tauri/sidecar
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: showcase/tauri/sidecar/package-lock.json
+
+      - run: npm ci
+
+      - name: Test sidecar
+        run: |
+          failed=()
+          for t in test/*.test.mjs; do
+            home=$(mktemp -d) # each test gets its own home folder, as in test/run.mjs
+            HOME="$home" USERPROFILE="$home" node "$t" > out.log 2>&1 && { echo "ok $t"; continue; }
+            failed+=("$t"); echo "::group::FAILED $t"; tail -60 out.log; echo "::endgroup::"
+          done
+          [ ${#failed[@]} -eq 0 ] || { echo "::error::Failed: ${failed[*]}"; exit 1; }
+
   build:
     strategy:
       fail-fast: false
@@ -51,10 +82,6 @@ jobs:
       - name: Install sidecar dependencies
         working-directory: showcase/tauri/sidecar
         run: npm ci
-
-      - name: Test sidecar
-        working-directory: showcase/tauri/sidecar
-        run: npm test
 
       - name: Install Rust and the Tauri CLI
         run: |
@@ -96,9 +123,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # One job makes the release, apart from the build, so only it can write to releases.
+  # Only when the tests and the build both passed. A job of its own, so only it can write to releases.
   release:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

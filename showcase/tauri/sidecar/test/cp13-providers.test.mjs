@@ -67,10 +67,19 @@ const callbacks = (log) => ({ onOpenUrl: (u) => log.push(['open', u]), onStatus:
   assert.equal(oauthOn.anthropic, false);
   assert.equal(await auth.hasProviderAuth('anthropic'), false);
   const ac = new AbortController();
-  const p = signInWithClaudeCode(auth, callbacks([]), claudeOpts(ac.signal));
-  setTimeout(() => ac.abort(), 100);
-  await assert.rejects(p, /cancelled/i);
+  // Cancelled with the browser open. Regression: this used to cancel after 100 ms, which on a slow machine came before
+  // the login had started, where the cancel is worded differently.
+  process.env.FAKE_CLAUDE_MODE = 'wait';
+  await assert.rejects(signInWithClaudeCode(auth, { ...callbacks([]), onOpenUrl: () => ac.abort() }, claudeOpts(ac.signal)), /cancelled/i);
+  delete process.env.FAKE_CLAUDE_MODE;
   assert.equal(await auth.hasClaudeCodeLogin(), false);
+  // Cancelled before the login starts: it stops too, in whatever words (sidekick shows nothing for a cancelled sign-in).
+  const early = new AbortController();
+  const p = signInWithClaudeCode(auth, callbacks([]), claudeOpts(early.signal));
+  early.abort();
+  await assert.rejects(p, /cancelled|abort/i);
+  assert.equal(await auth.hasClaudeCodeLogin(), false);
+  assert.match(side, /\} catch \(err\) \{\s*if \(!live\(\)\) return;\s*console\.error\('login failed'/, 'a cancelled sign-in shows no error');
 }
 
 // ---- CP-13 ChatGPT sign-in, happy: what loginChatGPT returns is saved under the ChatGPT key (oauthLogin), the card

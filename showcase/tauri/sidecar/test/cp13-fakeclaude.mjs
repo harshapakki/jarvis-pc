@@ -1,7 +1,7 @@
 // CP-13 stand-in for the Claude Code CLI's sign-in commands, in Node so it runs on every CI OS. `auth status --json`
 // reports the state file; `auth login --claudeai` prints the visit line, plays the browser's localhost callback into
 // GG_CLAUDE_CODE_URL_FILE (what gg-core's BROWSER hook would capture), then signs in, or refuses with
-// FAKE_CLAUDE_MODE=deny. No network, no browser.
+// FAKE_CLAUDE_MODE=deny; FAKE_CLAUDE_MODE=wait stays at the browser step until it's stopped. No network, no browser.
 import fs from 'node:fs';
 
 const argv = process.argv.slice(2), state = process.env.FAKE_CLAUDE_STATE;
@@ -16,5 +16,5 @@ if (argv[0] === 'auth' && argv[1] === 'login') {
     if (process.env.FAKE_CLAUDE_MODE === 'deny') { console.error('Error: OAuth access was denied'); process.exit(1); }
     fs.writeFileSync(state, 'in');
     process.exit(0);
-  }, 400);
+  }, process.env.FAKE_CLAUDE_MODE === 'wait' ? 60_000 : 400);
 } else { console.error(`fake claude: unexpected ${argv.join(' ')}`); process.exit(2); }
