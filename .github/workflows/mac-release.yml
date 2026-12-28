@@ -1,0 +1,116 @@
+# Mac installers, started by hand (Actions > Mac installers > Run workflow). Builds a DMG for Apple silicon and one for
+# Intel, then attaches both to a draft GitHub release to review and publish.
+#
+# The apps are ad-hoc signed (no Apple Developer ID), so macOS asks people to allow a browser-downloaded copy in
+# Privacy & Security. get.sh downloads these asset names, so keep them in step.
+name: Mac installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-installers
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            asset: Jarvis-macos-arm64.dmg
+          - target: x86_64-apple-darwin
+            asset: Jarvis-macos-x64.dmg
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: showcase/tauri
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: showcase/tauri/sidecar/package-lock.json
+
+      - name: Install sidecar dependencies
+        working-directory: showcase/tauri/sidecar
+        run: npm ci
+
+      - name: Test sidecar
+        working-directory: showcase/tauri/sidecar
+        run: npm test
+
+      - name: Install Rust and the Tauri CLI
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          cargo install tauri-cli --version "^2" --locked
+
+      - name: Build
+        env:
+          TAURI_BUNDLES: app,dmg
+          # Tauri skips the Finder layout step (background, icon spots) when CI=true; Actions runners can run it.
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
+        run: ./build.sh release --target ${{ matrix.target }}
+
+      - name: Check the app signature and DMG layout
+        run: |
+          B=src-tauri/target/${{ matrix.target }}/release/bundle
+          codesign --verify --deep --strict --verbose=2 "$(ls -d $B/macos/*.app | head -1)"
+          cp "$(ls $B/dmg/*.dmg | head -1)" "${{ matrix.asset }}"
+          MNT=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$MNT" "${{ matrix.asset }}" >/dev/null
+          ok=1
+          for f in Jarvis.app .DS_Store .background/background.tiff Applications; do
+            [ -e "$MNT/$f" ] || { echo "::error::DMG is missing $f"; ok=0; }
+          done
+          hdiutil detach -quiet "$MNT"
+          [ $ok -eq 1 ]
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: showcase/tauri/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # One job makes the release, so the two builds can't each create a draft.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dmg
+          merge-multiple: true
+
+      - name: Attach to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(node -p "require('./showcase/tauri/src-tauri/tauri.conf.json').version")"
+          DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$DRAFT" = false ]; then
+            echo "::error::$TAG is already published. Bump the version first."
+            exit 1
+          fi
+          [ "$DRAFT" = true ] || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Jarvis $TAG" --generate-notes
+          gh release upload "$TAG" dmg/*.dmg --clobber
