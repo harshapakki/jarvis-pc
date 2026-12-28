@@ -5,8 +5,16 @@
 # Privacy & Security. get.sh downloads these asset names, so keep them in step.
 name: Mac installers
 
+# Which of GitHub's Macs builds it. Any of them makes the same Apple silicon app; its Apple silicon machines are often
+# all taken, and then a run is dropped after 15 minutes of waiting. macOS 26 because the voice helper needs its SDK.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac to build on (the app is for Apple silicon either way)
+        type: choice
+        options: [macos-26-intel, macos-26]
+        default: macos-26-intel
 
 permissions:
   contents: read
@@ -23,8 +31,8 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             asset: Jarvis-macos-arm64.dmg
-    runs-on: macos-latest
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -65,7 +73,12 @@ jobs:
       - name: Check the app signature and DMG layout
         run: |
           B=src-tauri/target/${{ matrix.target }}/release/bundle
-          codesign --verify --deep --strict --verbose=2 "$(ls -d $B/macos/*.app | head -1)"
+          APP=$(ls -d $B/macos/*.app | head -1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          for f in "$APP"/Contents/MacOS/*; do
+            echo "$(basename "$f"): $(lipo -archs "$f")"
+            [ "$(lipo -archs "$f")" = arm64 ] || { echo "::error::$f isn't an Apple silicon program"; exit 1; }
+          done
           cp "$(ls $B/dmg/*.dmg | head -1)" "${{ matrix.asset }}"
           MNT=$(mktemp -d)
           hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$MNT" "${{ matrix.asset }}" >/dev/null
