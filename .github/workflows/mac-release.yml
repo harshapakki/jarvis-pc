@@ -1,7 +1,7 @@
-# Mac installers, started by hand (Actions > Mac installers > Run workflow). Builds a DMG for Apple silicon and one for
-# Intel, then attaches both to a draft GitHub release to review and publish.
+# Mac installer, started by hand (Actions > Mac installers > Run workflow). Builds a DMG for Apple silicon, then
+# attaches it to a draft GitHub release to review and publish. There is no Intel build.
 #
-# The apps are ad-hoc signed (no Apple Developer ID), so macOS asks people to allow a browser-downloaded copy in
+# The app is ad-hoc signed (no Apple Developer ID), so macOS asks people to allow a browser-downloaded copy in
 # Privacy & Security. get.sh downloads these asset names, so keep them in step.
 name: Mac installers
 
@@ -23,8 +23,6 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             asset: Jarvis-macos-arm64.dmg
-          - target: x86_64-apple-darwin
-            asset: Jarvis-macos-x64.dmg
     runs-on: macos-latest
     timeout-minutes: 60
     defaults:
@@ -85,7 +83,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # One job makes the release, so the two builds can't each create a draft.
+  # One job makes the release, apart from the build, so only it can write to releases.
   release:
     needs: build
     runs-on: ubuntu-latest

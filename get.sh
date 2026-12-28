@@ -35,7 +35,6 @@ usage() { sed -n '2,21p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null | sed 's/^# \{0,1\}
 asset_for() {
   case "$1" in
     Darwin-arm64) echo "Jarvis-macos-arm64.dmg" ;;
-    Darwin-x86_64) echo "Jarvis-macos-x64.dmg" ;;
     Linux-x86_64) echo "Jarvis-linux-x64.AppImage" ;;
     *) return 1 ;;
   esac
@@ -144,7 +143,7 @@ main() {
   if [ "$os" = Darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then arch="arm64"; fi
 
   local name
-  name="$(asset_for "$os-$arch")" || die "there's no Jarvis build for $os $arch yet. Builds exist for macOS (Apple silicon and Intel) and Linux x86_64; Windows uses get.ps1." 1
+  name="$(asset_for "$os-$arch")" || die "there's no Jarvis build for $os $arch yet. Builds exist for macOS (Apple silicon) and Linux x86_64; Windows uses get.ps1." 1
   if [ "$os" = Darwin ] && ! { have hdiutil && have ditto; }; then die "hdiutil and ditto are missing; is this really macOS?" 69; fi
 
   local url="${JARVIS_URL:-}"
