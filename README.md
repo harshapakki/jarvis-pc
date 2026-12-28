@@ -13,7 +13,7 @@
 <img alt="Models" src="https://img.shields.io/badge/Gemini%20%C2%B7%20Claude%20%C2%B7%20ChatGPT%20%C2%B7%20local-models-d97757?style=flat-square">
 </p>
 
-<p><a href="#what-it-does">What it does</a> · <a href="#install">Install</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#models">Models</a> · <a href="#second-brain">Second brain</a> · <a href="#safety-and-privacy">Safety</a> · <a href="#credits">Credits</a></p>
+<p><a href="#what-it-does">What it does</a> · <a href="#install">Install</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#models">Models</a> · <a href="#second-brain">Second brain</a> · <a href="#safety-and-privacy">Safety</a> · <a href="#roadmap-jarvis-web">Roadmap</a> · <a href="#credits">Credits</a></p>
 
 </div>
 
@@ -113,6 +113,62 @@ Most settings are in the panel. To start from a file instead, copy one of these 
 - [Live](docs/settings.live.example.json): a real-time voice conversation, using Gemini
 
 Keys aren't kept in this file. Add them in the panel.
+
+## Roadmap: Jarvis Web
+
+The next step is **jarvis-web**, a version of this project that you use from a browser, mainly on a phone. Jarvis will run on a small home server, and the phone will be its screen, microphone and speaker. It's in development and will have its own repository.
+
+### Why it fits this project
+
+The desktop app is already split into parts that send each other messages. The agent (`showcase/tauri/sidecar`) never talks to the screen directly: the desktop shell (`showcase/tauri/src-tauri`) passes every message along. The screens themselves are ordinary web pages.
+
+So the plan is to keep the agent and the pages, and replace the desktop shell with a web server.
+
+### Client and server
+
+```mermaid
+flowchart LR
+  subgraph client["Client: phone or browser"]
+    page["Web page<br/>character, chat, cards"]
+    audio["Microphone and speaker"]
+  end
+  subgraph server["Server: small home computer"]
+    web["Web server<br/>sign-in, message routing"]
+    agent["Jarvis agent<br/>tools, memory, safety checks"]
+    speech["Speech to text"]
+    work["Files, commands,<br/>background agents"]
+  end
+  models["AI model and<br/>voice provider"]
+  page <-->|"one WebSocket over HTTPS"| web
+  audio <--> page
+  web <--> agent
+  web <--> speech
+  agent --> work
+  agent <--> models
+```
+
+| Part | Desktop app (this repo) | Jarvis Web |
+| --- | --- | --- |
+| Screen | Windows opened by the desktop shell | A page in the phone's browser |
+| Passing messages | Tauri shell, in Rust | Web server, in Node.js |
+| Agent, memory and safety checks | On your computer | The same code, on the server |
+| Microphone and speaker | Your computer's | The phone's |
+| Speech to text | On your computer | On the server |
+| Where tasks run | Your computer | The server |
+
+### How a request will work
+
+1. You hold the talk button on the phone and speak.
+2. The page streams the audio to the server, which turns it into text.
+3. The agent works out what to do, asks the AI model, and uses its tools on the server.
+4. The answer, any cards or drawings, and the spoken reply stream back to the phone.
+5. If a step is risky, the Allow prompt appears on the phone.
+
+### What will be different
+
+- **It will work on the server, not on your desktop.** The first version won't see your PC's screen or click in its apps.
+- **It will be for one person.** You'll sign in with a password, with an optional authenticator code.
+- **It should stay on a private network.** Whoever signs in controls an agent that can run commands, so the server shouldn't be open to the internet.
 
 ## Contributing
 
