@@ -1,4 +1,4 @@
-// The panel that opens from the menu bar or tray icon: a sidebar of pages. Home (what's going on) and Memory,
+// The panel that opens from the menu bar or tray icon: a sidebar of pages. Home (what's going on), History and Memory,
 // then a page per group of settings: Model, Appearance, Speaking, Listening, Shortcuts, General and Second brain.
 // The sidecar owns every value: it sends the whole state when the panel opens and after each change, and the
 // panel sends back the same actions the menu used ({type:'menu', id}). Opened in a plain browser it shows a
@@ -401,6 +401,55 @@
       if (per !== ui.per[box.dataset.pager]) { ui.per[box.dataset.pager] = per; changed = true; }
     }
     return changed;
+  }
+
+  // ---------------------------------------------------------------- History
+  // What was asked and what was answered, newest first. The sidecar reads it from the saved conversations when the
+  // page opens and after each reply; it isn't part of the state, since it can be long. View shows one in full.
+  const hist = { q: '', seq: 0, data: null, id: null, item: null, timer: 0 };
+  const askHistory = () => send({ type: 'history', op: 'list', q: hist.q, seq: ++hist.seq });
+  const viewHistory = (id) => { hist.id = id; hist.item = null; send({ type: 'history', op: 'open', id }); };
+  const closeHistory = () => { const id = hist.id; hist.id = hist.item = null; render(`hist:${id}`); };
+  function onHistory(m) {
+    if (m.op === 'list' && m.seq === hist.seq) { hist.data = m; if (tab === 'history' && !hist.id) refreshHistory(); }
+    else if (m.op === 'open' && m.id === hist.id) {
+      if (m.item) hist.item = m.item; else { hist.id = null; note("That message isn't saved any more.", true); askHistory(); }
+      if (tab === 'history') render(hist.item ? 'hist-back' : undefined);
+    }
+  }
+  const saidAt = (at) => (at ? new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Saved earlier');
+  function historyPage() {
+    if (hist.item) return historyItem(hist.item);
+    const d = hist.data, q = hist.q.trim();
+    const { box, nav } = paged('history', d?.rows ?? [], (x) => el('li', { className: 'item mem' },
+      el('span', { className: 'text', dir: 'auto' }, x.ask || x.reply, el('small', { dir: 'auto', textContent: x.ask ? x.reply || 'No reply in words' : `From ${state.name}` })),
+      el('span', { className: 'row-btns' },
+        el('span', { className: 'meta', textContent: x.at ? ago(x.at) : '' }),
+        link('View', () => viewHistory(x.id), { k: `hist:${x.id}`, aria: `View: ${x.ask || x.reply}` }))),
+    { label: 'History', id: 'hist-box', empty: !d ? 'Loading…' : q ? `No match for "${q}".` : 'Nothing yet. What you ask and what I answer shows up here.' });
+    // Typing redraws only the list, once the typing pauses, so the field keeps its focus and caret.
+    const typed = (v) => { hist.q = v; ui.pg.history = 0; clearTimeout(hist.timer); hist.timer = setTimeout(askHistory, 150); };
+    const search = d?.total || q ? el('div', { className: 'find' }, el('span', { className: 'px field' },
+      el('input', { type: 'search', id: 'find-history', value: hist.q, placeholder: `Search ${d?.total ?? ''} messages`, 'aria-label': 'Search your messages and the replies', autocomplete: 'off', spellcheck: false, maxLength: 200,
+        on: { input: (e) => typed(e.target.value), keydown: (e) => { if (e.key === 'Escape' && hist.q) { e.preventDefault(); e.stopPropagation(); e.target.value = ''; typed(''); } } } }))) : null;
+    const count = !d?.hits ? null : d.hits > d.rows.length ? `Newest ${d.rows.length} of ${d.hits}. Search to find older ones.` : `${d.hits} ${q ? 'found' : `message${d.hits === 1 ? '' : 's'}`}`;
+    return [el('div', { className: 'group paged', id: 'hist-panel' }, search, box), foot(count ? el('p', { className: 'usage', textContent: count }) : null, nav, 'hist-foot')];
+  }
+  function historyItem(x) {
+    const part = (who, text) => el('div', { className: 'said' }, el('h3', { className: 'sub', textContent: who }), el('p', { className: 'words', dir: 'auto', textContent: text }));
+    return [
+      el('div', { className: 'mhead' }, link('‹ Back', closeHistory, { k: 'hist-back', aria: 'Back to History' }), el('span', { className: 'usage', textContent: saidAt(x.at) })),
+      x.ask ? part(x.area ? 'You, about an area of the screen' : 'You', x.ask) : null,
+      part(state.name, x.reply || 'No reply in words.'),
+    ];
+  }
+  function refreshHistory() {
+    if (document.activeElement?.id !== 'find-history') return render();
+    const [panel, ft] = historyPage(), box = $('hist-box'), old = $('hist-foot');
+    if (!box) return;
+    box.replaceWith(panel.querySelector('#hist-box'));
+    if (old && ft) old.replaceWith(ft); else if (old) old.remove(); else if (ft) $('hist-panel').after(ft);
+    if (fit()) refreshHistory();
   }
 
   // ---------------------------------------------------------------- Memory
@@ -1088,7 +1137,7 @@
     ];
   }
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage };
+  const PANES = { home, history: historyPage, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1148,6 +1197,7 @@
     if (!changed && !focus) return;
     tab = name;
     disarm(); ui.key = null; ui.rec = null;
+    if (name === 'history') { hist.id = hist.item = null; askHistory(); }
     for (const t of TABS) {
       if (t === name) navi(t).setAttribute('aria-current', 'page'); else navi(t).removeAttribute('aria-current');
       $(`pane-${t}`).hidden = t !== name;
@@ -1185,7 +1235,7 @@
   // Radio groups: arrows move the choice, like the setup guide's.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented && tipFor) { e.preventDefault(); hideTip(); return; }
-    if (e.key === 'Escape' && !e.defaultPrevented) { const was = ui.arm; if (ui.key) closeKey(); else if (disarm()) render(was ?? undefined); else hide(); return; }
+    if (e.key === 'Escape' && !e.defaultPrevented) { const was = ui.arm; if (ui.key) closeKey(); else if (tab === 'history' && hist.item) closeHistory(); else if (disarm()) render(was ?? undefined); else hide(); return; }
     const tl = e.target.closest?.('[role="tablist"]');
     if (tl && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault();
@@ -1216,6 +1266,7 @@
     else if (e.animationName === 'crt-off' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
   });
   window.__panelOpen = (fromBottom = false) => {
+    if (tab === 'history') askHistory(); // it may have been a while
     body.classList.remove('shut', 'shutting', 'opening');
     // Jarvis switches on with the panel, and waves if it's been a while.
     if (avatar) { avatar.kit.vanish(null, true); setTimeout(() => { avatar.appear(); if (Date.now() - seen.opened > 10 * 60e3) setTimeout(() => avatar.act('wave'), 500); seen.opened = Date.now(); }, REDUCED.matches ? 0 : 120); }
@@ -1242,13 +1293,15 @@
 
   window.__panel = (m) => {
     if (m.kind === 'state') {
-      const first = !state; state = m.state;
+      const first = !state, replied = state?.busy && !m.state.busy; state = m.state;
+      if (replied && tab === 'history') askHistory();
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       render(null, first);
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'brain') onBrain(m);
+    else if (m.kind === 'history') onHistory(m);
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? 'Copied the error details. Paste them into your report.' : "Couldn't copy the error details. Try Save diagnostics.", !m.ok);
     else if (m.kind === 'copied') {
       if (!m.ok && state?.bind?.[m.which]) { ui.bindShown.add(m.which); render(`bind-${m.which}`); }
@@ -1364,6 +1417,17 @@
       // A look change comes back as new state, as from the sidecar, so Jarvis's reaction can be seen.
       if (args.msg?.type === 'copy_problem') setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
       const id = args.msg?.id ?? '';
+      if (args.msg?.type === 'history') {
+        const talk = q.has('empty') ? [] : [
+          ["what's a good name for the new release?", 'How about "Lighthouse"? It is short, easy to say, and it fits a release that is about finding things.'],
+          ['what does this error mean', 'The app could not reach the database.\n\n1. Check that Postgres is running.\n2. Check the port in your settings: it says 5433, but the default is 5432.', true],
+          ['', 'Heads up: the launch email is due in ten minutes.'],
+          ['remind me to book the dentist on Monday', 'Done. I will nudge you on Monday at 9.'],
+        ];
+        const all = Array.from({ length: q.has('many') ? 60 : talk.length }, (_, i) => { const [ask, reply, area] = talk[i % talk.length]; return { id: `h${i}`, at: at - i * 47 * 60e3 - 30e3, ask, reply, area: !!area }; });
+        const w = (args.msg.q ?? '').toLowerCase(), hits = all.filter((x) => `${x.ask} ${x.reply}`.toLowerCase().includes(w));
+        setTimeout(() => window.__panel({ kind: 'history', op: args.msg.op, seq: args.msg.seq, id: args.msg.id, ...(args.msg.op === 'open' ? { item: all.find((x) => x.id === args.msg.id) ?? null } : { total: all.length, hits: hits.length, rows: hits }) }), 80);
+      }
       if (id.startsWith('size:')) { s.size = id.slice(5); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('tts:')) { s.tts = id.slice(4); s.studio = s.tts === 'voicestudio' ? STUDIO[q.get('studio')] ?? STUDIO.on : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('studiovoice:') && s.studio) { s.studio.voice = id.slice(12) === 'default' ? null : id.slice(12); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

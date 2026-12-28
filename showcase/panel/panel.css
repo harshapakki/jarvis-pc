@@ -245,6 +245,13 @@ html, body { height: 100%; background: transparent; }
 .ibtn[aria-pressed="true"] > .yes { max-width: 6em; opacity: 1; padding: 1px 6px; }
 .row-btns:has(> .ibtn[aria-pressed="true"]) > .ibtn:not([aria-pressed="true"]) { max-width: 0; opacity: 0; padding-inline: 0; margin-inline-start: 0; pointer-events: none; }
 
+/* History: one exchange in full. The words keep their line breaks and can be selected and copied. */
+.row-btns .meta { font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); white-space: nowrap; }
+.row-btns:has(> .meta) { align-items: baseline; }
+.said { display: grid; gap: var(--step); min-width: 0; }
+.words { margin: 0; font-size: var(--t-body); line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.words:dir(rtl) { font-family: "Jarvis Arabic RTL", var(--mono); }
+
 /* ---------- settings ---------- */
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 32px; }
 /* A dropdown shrinks before its label does: OpenRouter's long model names squashed the labels to a letter (#124). */

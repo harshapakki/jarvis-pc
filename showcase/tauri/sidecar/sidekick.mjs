@@ -43,6 +43,7 @@ import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voice
 import { SLOW_TOOLS, copyText, createTools, expand, fitImage, imageBlock, oneYesNoAtATime, winOpen } from './tools.mjs';
 import { describeMarks } from './marks.mjs';
 import { faviconFor } from './draw.mjs';
+import { createHistory } from './history.mjs';
 import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain, stripNote, tourBeats, goalFrom, showcaseBeats } from './intro.mjs';
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
@@ -2283,6 +2284,15 @@ function onSecondBrain(m) {
     return panelNote(`Made ${path.basename(r.locations.root)}: ${r.made.length} new${r.kept.length ? `, ${r.kept.length} kept as they were` : ''}. I work from it from now on.`);
   }
 }
+// The History page: the saved exchanges (history.mjs), a search over them, and one in full. seq: the page's own count,
+// so an answer to an older search never lands on a newer one. The words are never logged.
+const history = createHistory();
+async function onHistory(m) {
+  const reply = (msg) => panelOpen && send({ type: 'panel', msg: { kind: 'history', seq: m.seq ?? 0, ...msg } });
+  await flushWrites(); // the exchange that just ended is in it
+  if (m.op === 'list') return reply({ op: 'list', ...(await history.list(String(m.q ?? '').slice(0, 200))) });
+  if (m.op === 'open') return reply({ op: 'open', id: String(m.id), item: await history.open(String(m.id)) });
+}
 function panelState() {
   const current = getModel(config.model);
   const doing = activity.doing();
@@ -3048,6 +3058,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'copy_bind' && Object.hasOwn(BIND, String(m.which))) shellCall({ type: 'clipboard', text: BIND[m.which] }).then((r) => send({ type: onboarding ? 'onboard' : 'panel', msg: { kind: 'copied', which: String(m.which), ok: !!r?.ok } }));
   // Copy details: the last error someone saw, with the version and OS, scrubbed (never other text).
   else if (m.type === 'secondbrain') onSecondBrain(m);
+  else if (m.type === 'history') onHistory(m).catch((e) => console.error('history', e));
   else if (m.type === 'copy_problem') copyProblem(m.from).catch((e) => console.error('copy problem', e));
   // The shell's answers to what tools asked of it (Linux screenshots and copying).
   else if (m.type === 'screenshot_done' || m.type === 'clipboard_done') shellAnswer(m);
