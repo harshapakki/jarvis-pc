@@ -32,7 +32,14 @@ Hold two keys, ask a question, and let go. Jarvis can:
 
 ## Install
 
-There are no ready-made downloads for this version yet, so you build it yourself.
+Download the newest version from [Releases](https://github.com/harshapakki/jarvis-pc/releases/latest):
+
+- **Mac with Apple silicon:** `Jarvis-macos-arm64.dmg`. The app isn't signed with an Apple Developer ID, so the first time, allow it under System Settings → Privacy & Security.
+- **Windows, 64-bit:** `Jarvis-windows-x64-setup.exe`. It isn't signed either, so SmartScreen may ask first: choose More info, then Run anyway.
+
+Installing a newer version keeps your settings, history and sign-ins.
+
+### Build it yourself
 
 **You need:**
 

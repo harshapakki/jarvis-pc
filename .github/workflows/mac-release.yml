@@ -1,9 +1,11 @@
-# Mac installer, started by hand (Actions > Mac installers > Run workflow). Builds a DMG for Apple silicon, then
-# attaches it to a draft GitHub release to review and publish. There is no Intel build.
+# The installers, started by hand (Actions > Installers > Run workflow). Builds a DMG for Apple silicon Macs and a setup
+# program for 64-bit Windows (Intel and AMD), then attaches both to a draft GitHub release to review and publish. There
+# is no Intel Mac build.
 #
-# The app is ad-hoc signed (no Apple Developer ID), so macOS asks people to allow a browser-downloaded copy in
-# Privacy & Security. get.sh downloads these asset names, so keep them in step.
-name: Mac installers
+# The Mac app is ad-hoc signed (no Apple Developer ID), so macOS asks people to allow a browser-downloaded copy in
+# Privacy & Security. The Windows installer isn't signed, so SmartScreen may ask first. get.sh and get.ps1 download
+# these asset names, so keep them in step.
+name: Installers
 
 # Which of GitHub's Macs builds it. Any of them makes the same Apple silicon app; its Apple silicon machines are often
 # all taken, and then a run is dropped after 15 minutes of waiting. macOS 26 because the voice helper needs its SDK.
@@ -20,13 +22,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-installers
+  group: installers
   cancel-in-progress: false
 
 jobs:
   # Beside the build, so one run shows both. Every test runs even after one fails, and all the failures are listed.
   test:
-    runs-on: ${{ inputs.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['${{ inputs.runner }}', windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
       run:
@@ -123,9 +129,120 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Only when the tests and the build both passed. A job of its own, so only it can write to releases.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: showcase/tauri
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: showcase/tauri/sidecar/package-lock.json
+
+      - name: Install sidecar dependencies
+        working-directory: showcase/tauri/sidecar
+        run: npm ci
+
+      - name: Install Rust and the Tauri CLI
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+          cargo install tauri-cli --version "^2" --locked
+
+      # The Windows installer needs NSIS, which the bundler downloads from GitHub release links; those can time out
+      # (504) for hours while the API still works. Fetch the same files through the API into the bundler's tools folder
+      # (it skips its own download when they're there, hash-checked). If this fails, the bundler still tries itself.
+      # Versions and hashes are tauri-bundler 2.10's (src/bundle/windows/nsis/mod.rs).
+      - name: Prefetch NSIS for the Windows installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'tauri'; $tmp = Join-Path $env:RUNNER_TEMP 'nsis'
+          New-Item -ItemType Directory -Force $dir, $tmp | Out-Null
+          try {
+            gh release download nsis-3.13 -R tauri-apps/binary-releases -p nsis-3.13.zip -D $tmp --clobber
+            if ($LASTEXITCODE) { throw 'NSIS download failed' }
+            gh release download nsis_tauri_utils-v0.5.3 -R tauri-apps/nsis-tauri-utils -p nsis_tauri_utils.dll -D $tmp --clobber
+            if ($LASTEXITCODE) { throw 'nsis_tauri_utils download failed' }
+            if ((Get-FileHash (Join-Path $tmp 'nsis-3.13.zip') -Algorithm SHA1).Hash -ne 'DB14F8AF2EA346B786C6AE19343F61AAF5E09B8E') { throw 'NSIS hash mismatch' }
+            if ((Get-FileHash (Join-Path $tmp 'nsis_tauri_utils.dll') -Algorithm SHA1).Hash -ne '75197FEE3C6A814FE035788D1C34EAD39349B860') { throw 'nsis_tauri_utils hash mismatch' }
+            Remove-Item -Recurse -Force (Join-Path $dir 'NSIS'), (Join-Path $dir 'nsis-3.13') -ErrorAction SilentlyContinue
+            Expand-Archive (Join-Path $tmp 'nsis-3.13.zip') -DestinationPath $dir
+            Rename-Item (Join-Path $dir 'nsis-3.13') 'NSIS'
+            $add = Join-Path $dir 'NSIS/Plugins/x86-unicode/additional'
+            New-Item -ItemType Directory -Force $add | Out-Null
+            Copy-Item (Join-Path $tmp 'nsis_tauri_utils.dll') $add
+            Write-Host "NSIS ready in $dir"
+          } catch { Write-Host "Couldn't prefetch NSIS ($_); the bundler will download it itself." }
+
+      - name: Build
+        env:
+          TAURI_BUNDLES: nsis
+        run: ./build.sh release --target x86_64-pc-windows-msvc
+
+      # CI only runs the debug build; this installs the real installer the way users do (silently, per user) and checks
+      # every part landed, the helpers start from where they were installed, and the app starts its sidecar.
+      - name: Smoke test the Windows installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw 'No installer was built' }
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode) { throw "The installer failed (exit code $($p.ExitCode))" }
+          $app = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Jarvis'), (Join-Path $env:ProgramFiles 'Jarvis') -Filter jarvis.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw 'jarvis.exe is not where the installer puts it' }
+          $dir = $app.DirectoryName
+          "Installed in $dir"
+          $missing = @('jarvis-node.exe', 'jarvis-voice.exe', 'jarvis-hands.exe', 'sidecar/sidekick.mjs', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') | Where-Object { -not (Test-Path (Join-Path $dir $_)) }
+          if ($missing) { throw "The installed app is missing: $($missing -join ', ')" }
+          & (Join-Path $dir 'jarvis-hands.exe') --self-test
+          if ($LASTEXITCODE) { throw "The installed hands helper failed its self-test ($LASTEXITCODE)" }
+          $perms = & (Join-Path $dir 'jarvis-voice.exe') --perms
+          if (-not ($perms -match '"type":"perms"')) { throw "The installed voice helper didn't start: $perms" }
+          # Voice off so the first run doesn't download the voice model.
+          $data = Join-Path $env:RUNNER_TEMP 'jarvis-installed'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content (Join-Path $data 'sidekick.json') '{"onboarded":true,"setupVersion":2,"voice":false}'
+          $env:JARVIS_DATA_DIR = $data
+          $run = Start-Process -FilePath $app.FullName -PassThru
+          $logs = Join-Path $data 'Jarvis/Data/logs' # the old-layout sidekick.json above moves in there first
+          $started = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 1
+            if ($run.HasExited) { break }
+            if (Get-ChildItem $logs -Filter *.log -ErrorAction SilentlyContinue | Select-String -Pattern ' start ' -Quiet) { $started = $true; break }
+          }
+          $alive = -not $run.HasExited
+          if ($alive) { taskkill /PID $run.Id /T /F | Out-Null }
+          if (-not ($started -and $alive)) {
+            Get-Content (Join-Path $env:USERPROFILE 'Jarvis/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
+            throw "The installed Jarvis didn't start its sidecar (started: $started, still running: $alive)"
+          }
+          "The installed Jarvis started its sidecar (pid $($run.Id))"
+
+      - name: Name the installer
+        run: cp "$(ls src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe | head -1)" Jarvis-windows-x64-setup.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Jarvis-windows-x64-setup.exe
+          path: showcase/tauri/Jarvis-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only when the tests and both builds passed. A job of its own, so only it can write to releases.
   release:
-    needs: [test, build]
+    needs: [test, build, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -137,7 +254,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          path: dmg
+          path: installers
           merge-multiple: true
 
       - name: Attach to a draft release
@@ -151,4 +268,4 @@ jobs:
             exit 1
           fi
           [ "$DRAFT" = true ] || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Jarvis $TAG" --generate-notes
-          gh release upload "$TAG" dmg/*.dmg --clobber
+          gh release upload "$TAG" installers/Jarvis-macos-arm64.dmg installers/Jarvis-windows-x64-setup.exe --clobber
