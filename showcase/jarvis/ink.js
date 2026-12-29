@@ -139,6 +139,7 @@
   let raf = 0, until = 0, lastU = null;
   // Something changed: draw for at least a little while (entrances, fades) and keep going while anything is live.
   function touch(sec = 0.7) { until = Math.max(until, now() + sec); if (!raf) raf = requestAnimationFrame(render); }
+  globalThis.addEventListener?.('jarvis-theme', () => { if (marks.length) touch(); }); // what's up is painted again in the new colour
   function add(m) {
     Object.assign(m, { p: m.p ?? 0, alpha: 1, dx: 0, dy: 0, born: now(), alive: true, z: m.z ?? 3, color: m.color ?? ACC });
     marks.push(m); touch(); return m;
@@ -1701,8 +1702,8 @@
       }
       return p;
     };
-    // The land is painted once, at the screen's sharpness, and reused every frame.
-    let land = null;
+    // The land is painted once (again in another theme), at the screen's sharpness, and reused every frame.
+    let land = null, paintLand = null, landIn = null;
     if (world) {
       const dpr = Math.min(2, devicePixelRatio || 1);
       land = document.createElement('canvas'); land.width = Math.round(mw * dpr); land.height = Math.round(mh * dpr);
@@ -1711,9 +1712,13 @@
       // country filled over it, which leaves the half of the line that lies in the sea. Then the borders, thin and dark.
       const paths = world.countries.map(([, rings]) => pathOf(rings));
       lc.scale(dpr, dpr); lc.lineJoin = 'round';
+      paintLand = () => {
+      landIn = R.theme?.id; lc.clearRect(0, 0, mw, mh);
       lc.strokeStyle = MID; lc.lineWidth = 3; for (const p of paths) lc.stroke(p);
       lc.fillStyle = mixHex(DEEP, LED[0], 0.3); for (const p of paths) lc.fill(p, 'evenodd');
       lc.strokeStyle = rgba(LED[0], 1); lc.lineWidth = 1; for (const p of paths) lc.stroke(p);
+      };
+      paintLand();
     }
     const pins = (m.pins ?? []).map((p) => ({ ...p, at: proj(p.lon, p.lat, near(p.lon)) })), byName = new Map(pins.map((p) => [p.name, p]));
     const shaded = world ? (m.shade ?? []).filter((q) => world.countries[q.i]).map((q) => ({ ...q, path: pathOf(world.countries[q.i][1]), edge: tone(q.tone), fill: mixHex(tone(q.tone), LED[0], 0.62), c: proj(q.at[0], q.at[1], near(q.at[0])) })) : [];
@@ -1736,6 +1741,7 @@
     const c = await card(m, w, h, function (b, l, t, x, y, age) {
       const mx = x + X0, my = y + Y0;
       if (!land) { typed(b, 'maps aren’t available here', x + w / 2, y + Y0 + mh / 2, SMALL, DIM, 1, { anchor: 'middle' }); return; }
+      if (landIn !== R.theme?.id) paintLand();
       const u = reduced() ? 1 : clamp(age / 0.5, 0, 1);
       if (u < 1) touch(0.1);
       for (const cx of [b, l]) { cx.save(); cx.beginPath(); cx.rect(mx, my, mw, mh); cx.clip(); }
@@ -1952,6 +1958,8 @@
   const cap = document.createElement('div');
   cap.setAttribute('role', 'status'); cap.setAttribute('aria-live', 'polite');
   Object.assign(cap.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', maxWidth: 'min(720px, 80vw)', padding: '8px 16px', font: `500 13px ${MONO}`, color: TEXT, background: GLASS, border: `1.5px solid ${ACC}`, boxShadow: `0 0 12px ${rgba(ACC, 0.45)}`, borderRadius: '2px', opacity: '0', transition: 'opacity .2s', pointerEvents: 'none', textAlign: 'center', zIndex: '5' });
+  const capInk = () => { const c = (v) => R.theme?.map(v) ?? v; Object.assign(cap.style, { color: c(TEXT), background: c(GLASS), borderColor: c(ACC), boxShadow: `0 0 12px ${c(rgba(ACC, 0.45))}` }); };
+  capInk(); globalThis.addEventListener?.('jarvis-theme', capInk);
   const mountCap = () => document.body.appendChild(cap);
   if (document.body) mountCap(); else document.addEventListener('DOMContentLoaded', mountCap);
   const caption = { show(text) { cap.style.bottom = `${(R.safe?.bottom ?? 0) + 18}px`; cap.textContent = text; cap.style.opacity = text ? '1' : '0'; }, hide() { cap.style.opacity = '0'; } };

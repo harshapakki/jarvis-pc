@@ -438,6 +438,7 @@
   // ---------- the frame loop: only while something's on screen ----------
   let raf = 0;
   function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+  globalThis.addEventListener?.('jarvis-theme', wake);
   function frame() {
     raf = 0;
     const t = now(), still = reduce();

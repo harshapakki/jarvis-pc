@@ -221,6 +221,7 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   assert.equal(radio('Use an existing folder').getAttribute('aria-checked'), 'true');
   assert.equal(g.$('brain-pick').hidden, false, 'the folder row shows');
   assert.equal(g.$('next').disabled, true, 'no folder yet: Continue waits');
+  assert.ok(g.calls.includes('pick_folder'), 'the click goes straight to the folder dialog');
   g.click('brain-choose');
   await tick();
   assert.ok(g.calls.includes('pick_folder'), 'Choose Folder opens the folder dialog');

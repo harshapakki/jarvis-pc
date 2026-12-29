@@ -1236,7 +1236,7 @@
   // pick (ob_brain) and moves on once the sidecar says it's done; a folder it refuses shows why and stays.
   const BRAIN_CHOICES = [['desktop', 'Create one on the Desktop'], ['existing', 'Use an existing folder'], ['skip', 'Skip for now']];
   const brain = {
-    choice: null, folder: '', saving: false,
+    choice: null, folder: '', saving: false, picking: false,
     enter() {
       // A saved one (setup resumed): that folder, picked. Otherwise the default.
       const saved = state?.brain?.root;
@@ -1257,7 +1257,7 @@
           el('span', { textContent: name }), led(checked ? 'on' : ''), el('small', { textContent: brain.sub(id) }));
         b.setAttribute('role', 'radio');
         b.setAttribute('aria-checked', String(checked));
-        b.onclick = () => brain.pick(id);
+        b.onclick = () => { brain.pick(id); if (id === 'existing') brain.choose(); }; // a click goes straight to the folder dialog; arrow keys only move the choice
         return b;
       }));
       $('brain-pick').hidden = brain.choice !== 'existing';
@@ -1273,7 +1273,10 @@
       $('brain-choices').querySelector('[aria-checked="true"]')?.focus();
     },
     async choose() {
+      if (brain.picking || brain.saving) return;
+      brain.picking = true;
       const dir = await invoke('pick_folder', { title: 'Choose your second brain folder', start: brain.folder || null }).catch(() => null);
+      brain.picking = false;
       if (!dir) return;
       brain.folder = dir; $('brain-error').hidden = true;
       brain.render();
@@ -1414,6 +1417,7 @@
       case 'state': {
         const first = !state;
         state = msg;
+        if (msg.theme && msg.theme !== Jarvis.theme?.id) Jarvis.theme?.set(msg.theme);
         $('lite-switch').setAttribute('aria-checked', String(!!msg.lite));
         if (Jarvis.sfx) Jarvis.sfx.enabled = msg.sound !== false;
         if (first) { sidekick.setLook?.(msg.look); sidekick.setForm?.(msg.size); }

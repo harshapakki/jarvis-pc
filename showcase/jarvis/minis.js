@@ -59,13 +59,16 @@
     },
     model: () => ['............', '.....hh.....', '...hhhhhh...', '.hhhhhhhhhh.', '.aahhhhhhmm.', '.aaaahhmmmm.', '.aaaaammmmm.', '.aaaaammmmm.', '.aaaaammmmm.', '.aaaaammmmm.', '...aaammm...', '.....am.....'].map((r) => r.split('')),
   };
+  // Its colours are a stylesheet's, so the theme reaches the icons already on screen too (theme.js).
+  const inks = globalThis.document?.createElement?.('style');
+  if (inks) { inks.textContent = Object.entries(INK).map(([k, c]) => `.mi-${k} { fill: ${c}; }`).join('\n'); document.head?.append(inks); }
   const icons = new Map();
   // An inline SVG, one rect per lit cell (crisp at any scale). Decorative: the tile's button carries the name.
   const icon = (kind) => {
     if (icons.has(kind)) return icons.get(kind);
     const g = (GRIDS[kind] ?? GRIDS.other)();
     let rects = '';
-    g.forEach((r, y) => r.forEach((ch, x) => { if (INK[ch]) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${INK[ch]}"/>`; }));
+    g.forEach((r, y) => r.forEach((ch, x) => { if (INK[ch]) rects += `<rect x="${x}" y="${y}" width="1" height="1" class="mi-${ch}"/>`; }));
     const svg = `<svg viewBox="0 0 12 12" width="36" height="36" shape-rendering="crispEdges" aria-hidden="true" focusable="false">${rects}</svg>`;
     icons.set(kind, svg);
     return svg;

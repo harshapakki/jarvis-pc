@@ -2,7 +2,7 @@
 // backup moves it (the registry's User Shell Folders says where), and Linux names it per language (XDG_DESKTOP_DIR in
 // ~/.config/user-dirs.dirs). No system calls: the registry query and the file read are stand-ins. Run: npm test
 import assert from 'node:assert/strict';
-import { desktopBrainDir, desktopDir } from '../secondbrain.mjs';
+import { brainDesktop, desktopBrainDir, desktopDir } from '../secondbrain.mjs';
 
 const REG = (value) => `\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\r\n    Desktop    REG_EXPAND_SZ    ${value}\r\n\r\n`;
 const reg = (out) => (cmd, args) => { reg.calls.push([cmd, ...args].join(' ')); return out; };
@@ -33,6 +33,11 @@ for (const read of [dirs(''), () => { throw Object.assign(new Error('nope'), { c
 }
 
 // macOS: always ~/Desktop.
+// A second brain has to be in the home folder, so a Desktop on another drive isn't offered for one.
+for (const at of ['E:\\Desk', 'C:\\Users\\kimberly\\Desktop', 'C:\\Users']) assert.equal(brainDesktop(kim, { platform: 'win32', env: {}, run: reg(REG(at)) }), 'C:\\Users\\kim\\Desktop', at);
+assert.equal(brainDesktop(kim, { platform: 'win32', env: {}, run: reg(REG('%USERPROFILE%\\OneDrive\\Desktop')) }), 'C:\\Users\\kim\\OneDrive\\Desktop');
+assert.equal(desktopBrainDir('/home/kim', 'Kim OS', { platform: 'linux', env: { XDG_DESKTOP_DIR: '/data/desk' }, read: () => '' }), '/home/kim/Desktop/Kim OS');
+
 assert.equal(desktopDir('/Users/kim', { platform: 'darwin', env: {} }), '/Users/kim/Desktop');
 assert.equal(desktopBrainDir('/Users/kim', 'Kim OS', { platform: 'darwin', env: {} }), '/Users/kim/Desktop/Kim OS');
 console.log('desktopdir: the real Desktop on Windows, Linux and macOS ok');

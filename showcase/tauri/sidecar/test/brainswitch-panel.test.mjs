@@ -41,6 +41,10 @@ await tick(20);
 const $ = (q) => w.document.querySelector(q), click = async (q) => { assert.ok($(q), q); $(q).dispatchEvent(new page.Event('click')); await tick(30); };
 const lastCheck = () => sent.filter((m) => m.type === 'secondbrain' && m.op === 'check').at(-1).form;
 
+// "Use an existing folder" is already picked when the page opens: a click on it opens the folder dialog all the same.
+await click('[data-k="sbmode:existing"]');
+assert.equal(lastCheck().root, VAULT, 'the click opened the dialog and took the folder');
+
 // Another root: the old one's folders go with it, or Jarvis would keep working from the old notes. One kept elsewhere stays.
 await click('[data-k="sbpick:root"]');
 const form = lastCheck();
@@ -51,6 +55,10 @@ assert.equal(form.projects, ELSEWHERE, 'a folder chosen outside the old root is 
 // Create a new one starts on the real Desktop, which OneDrive may have moved.
 await click('[data-k="sbmode:create"]');
 assert.equal(lastCheck().root, `${HOME}\\OneDrive\\Desktop\\Sam OS`);
+
+// Back to an existing one: the dialog again.
+await click('[data-k="sbmode:existing"]');
+assert.equal(lastCheck().root, VAULT);
 
 // Updates: the check, what it found, and the download.
 const show = async (u) => { update = u; page.__panel({ kind: 'state', state: { ...last, tab: 'general' } }); await tick(20); };

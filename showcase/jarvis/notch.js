@@ -123,6 +123,8 @@
    trouble amber. The colours ease from one to the next (registered properties, see @property below). */
 .nc[data-mode="listen"] { --glow-a: #7ff3ff; --glow-b: #1fa8ff; }
 .nc[data-mode="think"], .nc[data-mode="tool"] { --glow-a: #a9b6ff; --glow-b: #5a4dff; }
+/* With another theme than teal, its light is the theme's in every state but trouble. */
+:root[data-theme]:not([data-theme="teal"]) .nc:not([data-mode="error"]) { --glow-a: #78ffe2; --glow-b: #1fb5a0; }
 .nc[data-mode="ask"] { --glow-a: #8ff5e0; --glow-b: #1fb5a0; }
 .nc[data-mode="error"] { --glow-a: #ffcf86; --glow-b: #ff6a2f; }
 @property --glow-a { syntax: '<color>'; inherits: true; initial-value: #6fd6ff; }
@@ -571,8 +573,10 @@
     };
     wctx.lineCap = 'round'; wctx.lineJoin = 'round';
     // An echo underneath, flipped and dim, then the glow, then a bright core.
-    path(-0.55); wctx.strokeStyle = 'rgba(70, 140, 255, .35)'; wctx.lineWidth = 1.2; wctx.shadowBlur = 0; wctx.stroke();
-    path(1); wctx.strokeStyle = 'rgba(80, 170, 255, .55)'; wctx.lineWidth = 3.2; wctx.shadowColor = '#3d8bff'; wctx.shadowBlur = 8; wctx.stroke();
+    // Blue, or the theme's colour with another theme than teal.
+    const own = (R.theme?.id ?? 'teal') !== 'teal', [echo, glow, edge] = own ? ['rgba(40, 196, 184, .35)', 'rgba(120, 255, 226, .55)', '#28c4b8'] : ['rgba(70, 140, 255, .35)', 'rgba(80, 170, 255, .55)', '#3d8bff'];
+    path(-0.55); wctx.strokeStyle = echo; wctx.lineWidth = 1.2; wctx.shadowBlur = 0; wctx.stroke();
+    path(1); wctx.strokeStyle = glow; wctx.lineWidth = 3.2; wctx.shadowColor = edge; wctx.shadowBlur = 8; wctx.stroke();
     path(1); wctx.strokeStyle = '#e9fbff'; wctx.lineWidth = 1.3; wctx.shadowBlur = 0; wctx.stroke();
   };
 

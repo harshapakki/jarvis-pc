@@ -58,14 +58,14 @@ final class Wave {
         root.addSublayer(pill)
         let host = CALayer()
         host.frame = root.bounds
-        host.shadowColor = CGColor(srgbRed: 0x78 / 255, green: 1, blue: 0xe2 / 255, alpha: 1)
+        host.shadowColor = Accent.color
         host.shadowOpacity = 0.8
         host.shadowRadius = 3
         host.shadowOffset = .zero
         root.addSublayer(host)
         let bars: [CALayer] = (0 ..< Self.shape.count).map { _ in
             let b = CALayer()
-            b.backgroundColor = CGColor(srgbRed: 0x78 / 255, green: 1, blue: 0xe2 / 255, alpha: 1)
+            b.backgroundColor = Accent.color
             host.addSublayer(b)
             return b
         }
@@ -89,6 +89,12 @@ final class Wave {
             panel.orderFrontRegardless()
             panel.alphaValue = hidden ? 0 : 1
         }
+    }
+
+    /// Another theme: the bars and their glow take its colour.
+    func recolour() {
+        for b in bars { b.backgroundColor = Accent.color }
+        bars.first?.superlayer?.shadowColor = Accent.color
     }
 
     /// The Jarvis pixel frame: corners cut in two 2-pt steps (same as the setup guide's .px boxes).

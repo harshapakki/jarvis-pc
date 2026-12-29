@@ -1751,6 +1751,14 @@ Thread.detachNewThread {
         case "highlight": if let mods = msg["mods"] as? [String] { DispatchQueue.main.async { voice.setHighlight(mods) } }
         case "watch_clicks": let on = msg["on"] as? Bool == true; DispatchQueue.main.async { voice.watchClicks = on }
         case "sound": if let on = msg["on"] as? Bool { DispatchQueue.main.async { SnapCue.soundOn = on } }
+        // The theme's colour: [red, green, blue], 0 to 255.
+        case "accent":
+            if let c = msg["rgb"] as? [Double], c.count == 3 {
+                DispatchQueue.main.async {
+                    Accent.color = CGColor(srgbRed: CGFloat(c[0] / 255), green: CGFloat(c[1] / 255), blue: CGFloat(c[2] / 255), alpha: 1)
+                    voice.wave.recolour()
+                }
+            }
         // The listening pill beside the cursor: off while the notch capsule shows it instead.
         case "pill": if let on = msg["on"] as? Bool { DispatchQueue.main.async { voice.wave.off = !on; if !on { voice.wave.hide() } } }
         case "wake": if let on = msg["on"] as? Bool { DispatchQueue.main.async { voice.setWake(on) } }

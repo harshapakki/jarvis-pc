@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { getModel, getModelsForProvider, getSummaryModel, getSupportedThinkingLevels } from '@kenkaiiii/gg-core';
+import { CLAUDE_CODE_MANIFEST, getModel, getModelsForProvider, getSummaryModel, getSupportedThinkingLevels } from '@kenkaiiii/gg-core';
 import { MODELS_URL, REFRESH_MS, RETRY_MS, createNewModels, isNewModel, newerModels } from '../newmodels.mjs';
 import { effortForThinking, mustThink } from '../claudecode.mjs';
+import { signInRuns } from '../claudecodeversion.mjs';
 import { flushWrites, withoutThinking } from '../store.mjs';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-newmodels-'));
@@ -27,6 +28,22 @@ assert.equal(found[2].costTier, 'high', "a line this build doesn't know isn't ta
 assert.ok(found.every((m) => !m.billing));
 assert.deepEqual(newerModels({}, getModelsForProvider), []);
 assert.deepEqual(newerModels({ anthropic: provider(row('claude-opus-9', 'claude-opus', '2027-01-01')) }, getModelsForProvider), [], 'nothing to compare with adds nothing');
+
+// One someone picked stays while it's listed: deprecated, or older than what a later build ships.
+const aged = structuredClone(body); aged.google.models['gemini-4-neon'].status = 'deprecated';
+assert.ok(!ids(newerModels(aged, getModelsForProvider)).includes('gemini-4-neon'));
+assert.ok(ids(newerModels(aged, getModelsForProvider, new Set(['gemini-4-neon']))).includes('gemini-4-neon'));
+const later = (p) => getModelsForProvider(p).map((m) => (m.id === 'claude-opus-5-5' ? { ...m, id: 'claude-opus-5-7' } : m));
+const passed = structuredClone(body); passed.anthropic.models['claude-opus-5-7'] = row('claude-opus-5-7', 'claude-opus', '2027-02-01');
+assert.ok(!ids(newerModels(passed, later)).includes('claude-opus-5-6'));
+assert.ok(ids(newerModels(passed, later, new Set(['claude-opus-5-6']))).includes('claude-opus-5-6'));
+
+// With a Claude sign-in, only what the pinned Claude Code runs; its version and the SDK's go together.
+const pin = JSON.parse(await fs.readFile(new URL('../claudecode-version.json', import.meta.url))), pkg = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url)));
+assert.equal(pkg.dependencies['@anthropic-ai/claude-agent-sdk'], pin.sdkVersion);
+assert.equal(CLAUDE_CODE_MANIFEST.claudeCodeVersion, pin.claudeCodeVersion, "gg-core uses Jarvis's pin");
+assert.ok(signInRuns('claude-opus-5-6') && signInRuns('claude-sonnet-5-6') && !signInRuns('claude-opus-5-7'));
+for (const [k, a] of Object.entries(pin.platforms)) assert.ok(a.url.endsWith(`-${pin.sdkVersion}.tgz`) && /^sha512-/.test(a.integrity) && a.bin, k);
 
 let t = 1_000_000, answer = { status: 200, body, etag: '"a"' };
 const calls = [];

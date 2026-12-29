@@ -101,6 +101,16 @@ html, body { height: 100%; background: transparent; }
 .looktile:hover { --bc: var(--line-hi); color: var(--ink); }
 .looktile[aria-checked="true"] { --bc: var(--accent); --fill: #0a2a28; color: var(--accent); }
 
+/* ---------- themes: a dot of each colour ---------- */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.theme {
+  appearance: none; border: 0; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 10px;
+  --bc: var(--line); --fill: var(--panel); color: var(--ink-2); font: 700 var(--t-small)/1.25 var(--mono); font-stretch: 87.5%;
+}
+.theme .dye { flex: none; width: 14px; height: 14px; }
+.theme:hover { --bc: var(--line-hi); color: var(--ink); }
+.theme[aria-checked="true"] { --bc: var(--accent); --fill: #0a2a28; color: var(--accent); }
+
 /* ---------- About: who made it ---------- */
 
 /* ---------- sidebar: one page per concern ---------- */

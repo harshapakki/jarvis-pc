@@ -27,8 +27,9 @@ const day = (r) => (/^\d{4}-\d\d-\d\d$/.test(r?.release_date) ? r.release_date :
 const latest = (rows) => rows.map(day).sort().at(-1) ?? '';
 const size = (n, or) => (Number.isInteger(n) && n > 0 ? n : or);
 
-/** models.dev's body → gg-core models that are newer than the built-in ones of their line (`builtIn(provider)`). */
-export function newerModels(body, builtIn) {
+/** models.dev's body → gg-core models that are newer than the built-in ones of their line (`builtIn(provider)`).
+ *  keep: ids someone picked, which stay as long as they're listed (even deprecated, or passed by a newer build). */
+export function newerModels(body, builtIn, keep = new Set()) {
   const out = [];
   for (const [provider, src] of Object.entries(SOURCES)) {
     const rows = Object.values(body?.[src.at]?.models ?? {}).filter((r) => typeof r?.id === 'string');
@@ -37,8 +38,9 @@ export function newerModels(body, builtIn) {
     // Nothing to compare with: better no new models than a list of old ones.
     if (!latest(ours)) continue;
     const fresh = rows.filter((r) => {
-      if (ids.has(r.id) || !src.id.test(r.id) || NOT_CHAT.test(r.id) || r.status || !r.tool_call) return false;
+      if (ids.has(r.id) || !src.id.test(r.id) || NOT_CHAT.test(r.id) || (r.status && !keep.has(r.id)) || !r.tool_call) return false;
       if (!r.modalities?.input?.includes('image') || !r.modalities?.output?.includes('text')) return false;
+      if (keep.has(r.id)) return true;
       const line = ours.filter((o) => o.family === r.family);
       return day(r) > latest(line.length ? line : ours);
     }).sort((a, b) => day(b).localeCompare(day(a)) || a.id.localeCompare(b.id));
@@ -62,7 +64,7 @@ export function newerModels(body, builtIn) {
 }
 
 /** → { load, refresh, refreshStale(connected) }; the last two resolve true when the menu's list changed. */
-export function createNewModels({ dir, fetch: doFetch = (...a) => fetch(...a), now = Date.now, timeoutMs = 30_000 }) {
+export function createNewModels({ dir, fetch: doFetch = (...a) => fetch(...a), now = Date.now, timeoutMs = 30_000, keep = () => new Set() }) {
   const file = path.join(dir, 'new-models.json');
   let etag = '', nextRead = 0, inFlight = null, shown = '[]';
 
@@ -95,7 +97,7 @@ export function createNewModels({ dir, fetch: doFetch = (...a) => fetch(...a), n
       const body = await res.json();
       // Not the list (an error page, a new shape): the one we have stays.
       if (!NEW_MODEL_PROVIDERS.some((p) => Object.keys(body?.[SOURCES[p].at]?.models ?? {}).length)) return false;
-      const models = newerModels(body, builtIn);
+      const models = newerModels(body, builtIn, keep());
       await writeJson(file, { url: MODELS_URL, models });
       etag = res.headers?.get?.('etag') ?? '';
       nextRead = now() + REFRESH_MS;

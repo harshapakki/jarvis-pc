@@ -106,6 +106,9 @@ function resolve(word, text, cands, defaults, byWord) {
   const exact = set.find((c) => low.includes(String(c.name ?? '').toLowerCase()) || low.includes(String(c.id).toLowerCase()));
   if (exact) return exact;
   if (set.length === 1) return set[0];
+  // "Opus 5.6", "Astra 6.3": the version they said, when only the name's first word is missing or it's in another order.
+  const said = low.match(/\d+\.\d+/g), versioned = said && set.find((c) => said.includes(String(c.name ?? '').match(/\d+\.\d+/)?.[0]));
+  if (versioned) return versioned;
   return set.find((c) => c.id === defaults?.[c.provider]) ?? [...set].sort((a, b) => a.id.length - b.id.length)[0];
 }
 

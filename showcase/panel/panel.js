@@ -128,11 +128,13 @@
     el('span', { id: `lbl-${k}` }, label, hint ? el('small', { textContent: hint, className: hint.length > 52 ? 'wrap' : '' }) : null), // a long hint wraps instead of running off the row
     el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': String(!!on), 'aria-labelledby': `lbl-${k}`, 'data-k': k, on: { click: onflip } }));
   // tips: { value: text } shown in a tooltip on hover or keyboard focus, and read out as the option's description.
-  const picks = (label, list, value, pick, k, tips = null) => el('div', { className: 'picks', role: 'radiogroup', 'aria-label': label },
+  // again: what clicking the one already picked does (else nothing).
+  let arrowed = false; // an arrow key moved the choice, not a click
+  const picks = (label, list, value, pick, k, tips = null, again = null) => el('div', { className: 'picks', role: 'radiogroup', 'aria-label': label },
     list.map(([v, text]) => el('button', {
       className: 'px chord', type: 'button', role: 'radio', 'aria-checked': String(v === value), tabIndex: v === value ? 0 : -1, 'data-k': `${k}:${v}`,
       'data-tip': tips?.[v] ?? null, 'aria-describedby': tips?.[v] ? `tip-${k}-${v}` : null,
-      on: { click: () => v !== value && pick(v) },
+      on: { click: () => (v !== value ? pick(v) : again?.(v)) },
     }, el('span', { className: 'px cap', textContent: text }), tips?.[v] ? el('span', { className: 'sr-only', id: `tip-${k}-${v}`, textContent: tips[v] }) : null)));
 
   // ---- tooltip: one box, by whatever has a data-tip under the pointer or keyboard focus ----
@@ -744,12 +746,19 @@
         toggle('Its models can see images', 'Most servers don\'t say, so tell me.', a.images, () => { a.images = !a.images; render(`img:${ADD}`); }, `img:${ADD}`)) : null);
   }
   function appearancePage() {
-    const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
+    const tabs = [['look', 'Look'], ['theme', 'Theme'], ['size', 'Size']], t = pageTab('appearance', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
     return [head, tabPanel('look-panel', t, t === 'look'
       ? group(null, 'Each look has its own name and voice.', null, lookTiles())
+      : t === 'theme' ? group(null, 'My colour, on your screen and in this panel.', null, themePicks())
       : group(null, 'How big I am on your screen.', null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
   }
+  // The themes, each with a dot of its colour; picked with a click or the arrow keys, like the looks.
+  const themePicks = () => el('div', { className: 'themes', role: 'radiogroup', 'aria-label': 'Theme' }, (state.themes ?? []).map(([id, name]) => {
+    const on = id === (state.theme ?? 'teal'), dot = el('span', { className: 'dye', 'aria-hidden': 'true' });
+    dot.style.background = window.Jarvis?.theme?.accent?.(id) ?? '';
+    return el('button', { className: 'px theme', type: 'button', role: 'radio', 'aria-checked': String(on), tabIndex: on ? 0 : -1, 'data-k': `theme:${id}`, on: { click: () => !on && act(`theme:${id}`) } }, dot, el('span', { textContent: name }));
+  }));
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
   // them); hovering or focusing one makes it wave; picking it makes it cheer.
   const tiles = new Map();
@@ -1066,8 +1075,14 @@
     if (m === 'create') sbDefaults(); else { const b = state.secondBrain ?? {}; for (const [k] of SB_LOCS) sb.form[k] = b.saved?.[k] || b.using?.[k] || ''; }
     render(`sbmode:${m}`);
     if (sb.form.root) sbCheck(m === 'existing');
+    if (m === 'existing' && !arrowed) sbChoose('root');
   }
-  const pickFor = (title, start) => invoke('pick_folder', { title, start: start || state.secondBrain?.using?.root || null }).catch(() => null);
+  let picking = false; // one folder dialog at a time
+  const pickFor = async (title, start) => {
+    if (picking) return null;
+    picking = true;
+    try { return await invoke('pick_folder', { title, start: start || state.secondBrain?.using?.root || null }); } catch { return null; } finally { picking = false; }
+  };
   async function sbChoose(k) {
     const sb = ui.sb, label = SB_LOCS.find(([x]) => x === k)[1];
     const dir = await pickFor(k === 'root' ? 'Choose your second brain folder' : `Choose the ${label.toLowerCase()} folder`, sb.form[k] || sb.form.root);
@@ -1134,7 +1149,9 @@
             b.found?.length ? el('small', { className: 'wrap', textContent: `Found: ${b.found.join(', ')}` }) : null),
           b.saved ? link('Clear', () => act('secondbrainclear'), { k: 'secondbrainclear', aria: 'Stop using the second brain folder' }) : null),
         picks('How to start', [['existing', 'Use an existing folder'], ['create', 'Create a new one']], sb.mode, sbMode, 'sbmode',
-          { existing: 'Choose its folder; I find the rest by name.', create: 'Pick where and a name; I make the folders and starter files.' })),
+          { existing: 'Choose its folder, then Save; I find the rest by name.', create: 'Pick where and a name; I make the folders and starter files.' },
+          // It's the one picked when the page opens, so a click on it has to open the folder dialog too.
+          (m) => { if (m === 'existing' && !arrowed) sbChoose('root'); })),
       create ? group('New one', 'Made with AGENTS.md and the index files. Nothing there already is written over.', null,
         el('div', { className: 'setting' },
           el('span', {}, 'Parent folder', el('small', { title: sb.parent, textContent: sb.parent || 'Where to make it' })),
@@ -1257,7 +1274,7 @@
     e.preventDefault();
     const all = [...g.querySelectorAll('[role="radio"]')], i = all.indexOf(e.target);
     const next = all[(i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
-    next?.click();
+    arrowed = true; next?.click(); arrowed = false;
     // Focus follows the choice (the group may be redrawn when the new state arrives).
     const k = next?.dataset.k;
     if (k) { next.focus(); setTimeout(() => document.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus(), 200); }
@@ -1303,6 +1320,7 @@
   window.__panel = (m) => {
     if (m.kind === 'state') {
       const first = !state, replied = state?.busy && !m.state.busy; state = m.state;
+      if (state.theme && state.theme !== window.Jarvis?.theme?.id) window.Jarvis?.theme?.set?.(state.theme);
       if (replied && tab === 'history') askHistory();
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       render(null, first);
@@ -1368,6 +1386,7 @@
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
       name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
+      theme: window.Jarvis?.theme?.id ?? 'teal', themes: window.Jarvis?.theme?.list ?? [],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?tts=gemini: Gemini as the voice, its key saved.
@@ -1463,6 +1482,7 @@
       const gone = [[/^skill:forget:(.+)$/, 'skills', (x, v) => x.slug === v], [/^mcp:remove:(.+)$/, 'connections', (x, v) => x.name === v], [/^job:remove:(.+)$/, 'jobs', (x, v) => x.id === v],
         [/^forget:(.+)$/, 'facts', (x, v) => x.id === v], [/^(?:done|drop):(.+)$/, 'commitments', (x, v) => x.id === v]].find(([re]) => re.test(id));
       if (gone) { const v = id.match(gone[0])[1]; s[gone[1]] = s[gone[1]].filter((x) => !gone[2](x, v)); setTimeout(() => window.__panel({ kind: 'state', state: s }), Number(q.get('lag') ?? 120)); }
+      if (id.startsWith('theme:')) { s.theme = id.slice(6); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       return null;
     };

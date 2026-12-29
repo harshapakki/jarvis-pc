@@ -9,7 +9,11 @@
 import AppKit
 import QuartzCore
 
-private let accent = CGColor(srgbRed: 0x78 / 255, green: 1, blue: 0xe2 / 255, alpha: 1)
+/// The theme's colour (teal until the app says otherwise): the pen here and the listening pill (wave.swift).
+enum Accent {
+    static let teal = CGColor(srgbRed: 0x78 / 255, green: 1, blue: 0xe2 / 255, alpha: 1)
+    static var color = teal
+}
 private let rim = CGColor(srgbRed: 0x03 / 255, green: 0x27 / 255, blue: 0x22 / 255, alpha: 0.6)
 
 /// One pen stroke: points in its view's coordinates (top-left origin), drawn as a filled, tapered outline.
@@ -27,8 +31,8 @@ final class InkStroke {
         edge.strokeColor = rim
         edge.lineWidth = 2.5
         edge.lineJoin = .round
-        fill.fillColor = accent
-        fill.shadowColor = accent
+        fill.fillColor = Accent.color
+        fill.shadowColor = Accent.color
         fill.shadowOpacity = 0.75
         fill.shadowRadius = 6
         fill.shadowOffset = .zero

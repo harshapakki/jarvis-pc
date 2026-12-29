@@ -1860,6 +1860,8 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         // Esc while it's listening: drop the take.
         Some("listen_cancel") => to_voice(app, &json!({ "cmd": "cancel" })),
         // Notch mode: the capsule at the notch shows the listening, so the pill by the cursor stays off.
+        // The theme's colour, for what the Mac helper draws itself (macOS only sends it).
+        Some("accent") => to_voice(app, &json!({ "cmd": "accent", "rgb": msg.get("rgb").cloned().unwrap_or(Value::Null) })),
         Some("pill") => to_voice(app, &json!({ "cmd": "pill", "on": msg.get("on").and_then(Value::as_bool) != Some(false) })),
         // Whether any screen has a camera notch: the notch capsule is only offered then.
         Some("notch_screen") => to_sidecar(app, &json!({ "type": "notch_screen", "on": HAS_NOTCH.load(Ordering::SeqCst) })),

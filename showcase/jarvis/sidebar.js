@@ -13,8 +13,10 @@
   Object.assign(el.style, {
     position: 'fixed', top: '0', right: '0', bottom: '0', width: `${W_PANEL}px`, pointerEvents: 'none',
     background: 'linear-gradient(90deg, rgba(12,22,24,0) 0%, rgba(12,22,24,0.72) 14%, rgba(12,22,24,0.82) 100%)',
-    borderLeft: '1px solid rgba(120,255,226,0.18)', opacity: '0', transition: 'opacity 0.35s ease',
+    borderLeft: '1px solid', opacity: '0', transition: 'opacity 0.35s ease',
   });
+  const edge = () => { el.style.borderLeftColor = R.theme?.map('rgba(120,255,226,0.18)') ?? 'rgba(120,255,226,0.18)'; };
+  edge(); globalThis.addEventListener?.('jarvis-theme', edge);
   // First in the page, so Jarvis and the cards (drawn after it) are on top of it.
   const mount = () => document.body?.prepend(el);
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);

@@ -278,8 +278,14 @@ export function desktopDir(home, { platform = process.platform, env = process.en
   } catch { dir = ''; }
   return dir && !dir.includes('%') && p.isAbsolute(dir) ? p.normalize(dir) : plain;
 }
-/** Where the setup guide's default one goes: <Desktop>/<name> (desktopDir, brainName). */
-export const desktopBrainDir = (home, name = 'Second Brain', opts) => pathOf(opts?.platform).join(desktopDir(home, opts), name);
+/** The Desktop a second brain can go on: the real one, or ~/Desktop when that's outside the home folder (another
+ *  drive), where a second brain isn't accepted (checkLocation). */
+export function brainDesktop(home, opts) {
+  const p = pathOf(opts?.platform), real = desktopDir(home, opts), rel = p.relative(home, real);
+  return rel && rel.split(p.sep)[0] !== '..' && !p.isAbsolute(rel) ? real : p.join(home, 'Desktop');
+}
+/** Where the setup guide's default one goes: <Desktop>/<name> (brainDesktop, brainName). */
+export const desktopBrainDir = (home, name = 'Second Brain', opts) => pathOf(opts?.platform).join(brainDesktop(home, opts), name);
 /** Makes (or fills in) <Desktop>/<name>: when it's already there, the locations found in it by name are kept
  *  and only the missing folders and starter files are added, never over a file. → createBrain's result. */
 export function makeDesktopBrain(home, name, opts) {

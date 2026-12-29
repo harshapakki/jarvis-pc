@@ -101,4 +101,13 @@ assert.equal(hybridOn(undefined), false);
   assert.equal(by(''), null);
 }
 
+// Two versions of a line (the newer one first, as the app lists them): the version they say is the one they get.
+{
+  const two = [['anthropic', 'claude-opus-5-6', 'Claude Opus 5.6'], ['anthropic', 'claude-opus-5-5', 'Claude Opus 5.5'], ['openai', 'gpt-6.3-astra', 'GPT-6.3 Astra'], ['openai', 'gpt-6.2-astra', 'GPT-6.2 Astra']].map(([provider, id, name]) => ({ provider, id, name }));
+  const by = (n) => findModelByName(n, two, {})?.model ?? null, said = (t) => findModelMention(t, two, {})?.model ?? null;
+  for (const [n, want] of [['opus 5.6', 'claude-opus-5-6'], ['opus 5.5', 'claude-opus-5-5'], ['opus', 'claude-opus-5-6'], ['astra 6.3', 'gpt-6.3-astra'], ['astra 6.2', 'gpt-6.2-astra'], ['astra', 'gpt-6.3-astra']]) {
+    assert.equal(by(n), want, n); assert.equal(said(`use ${n} for this`), want, `use ${n} for this`);
+  }
+}
+
 console.log('route tests: passed');

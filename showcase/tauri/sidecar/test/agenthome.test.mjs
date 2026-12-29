@@ -18,14 +18,16 @@ for (const [name, kind] of Object.entries(kinds)) assert.equal(fileKind(name), k
 assert.equal(fileKind('build', true), 'folder', 'a folder by its flag');
 assert.equal(KINDS.length, 13);
 // Each icon: a 12 x 12 grid of crisp cells in the teal family only, different from every other icon.
+// The colours are in a stylesheet, one class per ink, so the theme can change icons already on screen.
+const INK = Object.fromEntries([...fs.readFileSync(new URL('../../../jarvis/minis.js', import.meta.url), 'utf8').match(/const INK = \{(.*?)\}/s)[1].matchAll(/(\w): '(#[0-9a-f]{6})'/g)].map(([, k, c]) => [k, c]));
 const TEAL = new Set(['#051214', '#0e5c60', '#28c4b8', '#78ffe2', '#e6fffa']);
 const seen = new Set();
 for (const k of KINDS) {
   const svg = icon(k);
   assert.match(svg, /^<svg viewBox="0 0 12 12" width="36" height="36" shape-rendering="crispEdges" aria-hidden="true" focusable="false">/, k);
-  const cells = [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="1" height="1" fill="(#[0-9a-f]{6})"\/>/g)];
+  const cells = [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="1" height="1" class="mi-(\w)"\/>/g)];
   assert.ok(cells.length > 20, `${k} has a shape`);
-  for (const [, x, y, fill] of cells) { assert.ok(+x < 12 && +y < 12, `${k} stays in its grid`); assert.ok(TEAL.has(fill), `${k}: ${fill} is a teal-family colour`); }
+  for (const [, x, y, ink] of cells) { const fill = INK[ink]; assert.ok(+x < 12 && +y < 12, `${k} stays in its grid`); assert.ok(TEAL.has(fill), `${k}: ${fill} is a teal-family colour`); }
   assert.ok(!seen.has(svg), `${k} looks different from the others`);
   seen.add(svg);
 }
