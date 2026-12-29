@@ -1987,16 +1987,18 @@ function onLoginStatus(m) {
 function setLogin(on) { login.asked = true; send({ type: 'login_item', on }); }
 
 // The newest GitHub release is compared with this version (updates.mjs); this side decides what to say and offers the
-// menu item, which opens the release's page (page: true). The app's own installer (Rust: update()) needs a signed feed
-// and stays off without one.
+// install, in the tray menu and on the panel's General page. A click on it has the app download, check and install the
+// update, then restart (Rust: update()); for a release or a copy that can't, it opens the release's page (page: true).
 const update = { available: null, told: null, manual: false, installing: false, checking: false, result: null, page: false, done: null, url: null };
 let updateCheck = null;
 function checkUpdates(manual = false) {
-  if (!manual && !PACKAGED) return;
+  // While one installs, a check's answer would be taken for the installer's: none starts, and a late one is dropped.
+  if (update.installing || (!manual && !PACKAGED)) return;
+  const answer = (m) => { if (!update.installing) onUpdateStatus(m); };
   update.manual = update.manual || manual;
   if (manual) { update.checking = true; update.result = null; panel(); }
   updateCheck ??= checkRelease({ version: VERSION })
-    .then((r) => onUpdateStatus({ ...r, page: true }), (e) => onUpdateStatus({ state: 'error', error: String(e?.cause?.message ?? e?.message ?? e) }))
+    .then((r) => answer({ ...r, page: !r.signed || !PACKAGED }), (e) => answer({ state: 'error', error: String(e?.cause?.message ?? e?.message ?? e) }))
     .finally(() => { updateCheck = null; });
 }
 function installUpdate() {
@@ -2005,7 +2007,7 @@ function installUpdate() {
     return say(`I opened the download page for Jarvis ${update.available}. Install it the way you installed me.`, 'happy');
   }
   if (update.installing) return;
-  update.installing = true; menu();
+  update.installing = true; update.checking = false; update.result = null; menu(); panel();
   send({ type: 'update', install: true });
 }
 function onUpdateStatus(m) {
@@ -2021,7 +2023,7 @@ function onUpdateStatus(m) {
     update.available = null; update.manual = false; update.installing = false; menu();
     if (manual) say('Updates are off in this build.', 'happy');
   } else if (m.state === 'none') {
-    update.available = null; update.manual = false;
+    update.available = null; update.manual = false; update.installing = false; menu();
     if (manual) say(`You're up to date (${VERSION}).`, 'happy');
   } else if (m.state === 'available' && m.installer === false) {
     // Out, but not for this computer: said only when they asked, and offered nowhere.
@@ -2035,7 +2037,7 @@ function onUpdateStatus(m) {
     if (manual || update.told !== m.version) {
       update.told = m.version;
       if (update.page) say(`Jarvis ${m.version} is out. Pick Get Jarvis ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
-      else say(`Jarvis ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
+      else say(`Jarvis ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install Update ${m.version} and Restart, or do it on my panel's General page.`, 'happy');
     }
   } else if (m.state === 'page') {
     update.installing = false; menu();

@@ -56,11 +56,9 @@ curl installers`. Types: ✨ feat · 🐛 fix · 🔧 chore · ♻️ refactor �
   Add a test case with every rule change.
 - In-app updates read `latest.json` from the newest published release, signed with the key in the
   `TAURI_SIGNING_PRIVATE_KEY` secret. Keep `plugins.updater.pubkey` in `tauri.conf.json` matching it.
-  When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which
-  `.github/workflows/update-feed.yml` writes whenever a release is published; downloads go through the API.
-
-- That signed feed is off in this build (`UPDATES_ENABLED` in `main.rs`). Check for updates (`sidecar/updates.mjs`) compares the
-  version with the newest published GitHub release of `UPDATE_REPO` and links to it, so tags must be `vX.Y.Z`.
+  Without the secret, `latest.json` isn't written and that release is offered as a link to its page.
+- Check for updates (`sidecar/updates.mjs`) compares the version with the newest published GitHub release of `UPDATE_REPO`,
+  so tags must be `vX.Y.Z`. An update installs only when the user clicks it.
 - CI lives in `.github/workflows/ci.yml` and must stay green.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.

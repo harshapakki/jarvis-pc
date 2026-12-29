@@ -1000,7 +1000,7 @@
     };
   }
   // What I may do, and when I start.
-  const updateLine = (u) => (u.available ? `Jarvis ${u.available} is out` : u.checking ? 'Asking GitHub' : u.result?.other ? `Jarvis ${u.result.other} is out, but not for this computer yet`
+  const updateLine = (u) => (u.installing ? `Downloading Jarvis ${u.available}. I restart when it's in` : u.available && u.result?.ok === false ? u.result.error : u.available ? `Jarvis ${u.available} is out` : u.checking ? 'Asking GitHub' : u.result?.other ? `Jarvis ${u.result.other} is out, but not for this computer yet`
     : u.result?.ok === false ? u.result.error : u.result?.ok ? "You're up to date" : 'I look for new versions on GitHub');
   function generalPage() {
     return [
@@ -1020,7 +1020,8 @@
             link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })) : null),
       el('div', { className: 'setting' },
         el('span', {}, 'Updates', el('small', { className: 'wrap', role: 'status', textContent: updateLine(state.update) })),
-        state.update.available ? link(`Get Jarvis ${state.update.available}`, () => act('install_update'), { k: 'install_update', aria: `Open the download page for Jarvis ${state.update.available}` })
+        state.update.available ? link(state.update.installing ? 'Installing…' : state.update.page ? `Get Jarvis ${state.update.available}` : 'Install and restart', () => act('install_update'),
+            { k: 'install_update', disabled: state.update.installing, aria: state.update.page ? `Open the download page for Jarvis ${state.update.available}` : `Install Jarvis ${state.update.available} and restart` })
           : link(state.update.checking ? 'Checking…' : 'Check for updates', () => act('update'), { k: 'update', disabled: state.update.checking })),
       // Help (it was on the About page): the setup guide, the logs and a diagnostics file to send.
       group('Help', null, null,

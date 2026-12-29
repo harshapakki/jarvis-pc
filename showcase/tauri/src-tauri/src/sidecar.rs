@@ -37,6 +37,8 @@ pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 // Bumped per spawn, so a process replaced by a manual restart doesn't trigger an automatic one.
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
 static CRASHES: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+// The running sidecar's process id (0: none), for stop_for_update.
+static PID: AtomicU32 = AtomicU32::new(0);
 const BACKOFF_SECS: [u64; 3] = [1, 3, 10];
 
 pub(crate) fn spawn_sidecar(app: &AppHandle) {
@@ -78,6 +80,7 @@ pub(crate) fn spawn_sidecar(app: &AppHandle) {
     *app.state::<Sidecar>().0.lock().unwrap() = child.stdin.take();
     let stdout = child.stdout.take().expect("piped stdout");
     let pid = child.id();
+    PID.store(pid, Ordering::SeqCst);
     let app = app.clone();
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -86,6 +89,7 @@ pub(crate) fn spawn_sidecar(app: &AppHandle) {
             let _ = app.run_on_main_thread(move || handle_sidecar(&app2, msg));
         }
         end_orphans(pid, child.wait().ok());
+        let _ = PID.compare_exchange(pid, 0, Ordering::SeqCst, Ordering::SeqCst);
         *app.state::<Sidecar>().0.lock().unwrap() = None;
         if QUITTING.load(Ordering::SeqCst) || GENERATION.load(Ordering::SeqCst) != generation {
             return;
@@ -107,6 +111,21 @@ pub(crate) fn spawn_sidecar(app: &AppHandle) {
         }
         let _ = app.run_on_main_thread(move || spawn_sidecar(&app2));
     });
+}
+
+/// Ends the sidecar for good, with everything it started: closing its input asks it to leave, and after two seconds it's
+/// ended outright. Called by the updater on Windows, which can't replace files that are in use.
+pub(crate) fn stop_for_update(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    drop(app.state::<Sidecar>().0.lock().unwrap().take());
+    let end = Instant::now() + Duration::from_secs(2);
+    while PID.load(Ordering::SeqCst) != 0 && Instant::now() < end {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let pid = PID.load(Ordering::SeqCst);
+    if cfg!(windows) && pid != 0 {
+        let _ = hide_console(&mut Command::new("taskkill")).args(["/PID", &pid.to_string(), "/T", "/F"]).status();
+    }
 }
 
 // macOS: the sidecar leads its own process group, so if it's killed outright (force quit, out of memory) the Claude

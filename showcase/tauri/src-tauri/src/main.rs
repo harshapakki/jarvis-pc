@@ -17,7 +17,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 use std::{thread, time::Duration};
@@ -1712,17 +1712,14 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     to_sidecar(app, &json!({ "type": "login_item_status", "supported": supported, "on": on, "approval": approval }));
 }
 
-/// Update checks are off: upstream releases must never replace this build, and there is no signing key or feed.
-/// To turn them on, set this to true, register tauri_plugin_updater in main() and add plugins.updater
-/// (pubkey, endpoints) to tauri.conf.json.
-const UPDATES_ENABLED: bool = false;
-
-/// Checks the signed update feed (latest.json on the newest GitHub release). With `install`, downloads,
-/// verifies the signature, swaps the app in place and restarts. Progress goes to the sidecar as update_status.
+/// Checks the signed update feed (latest.json on the newest GitHub release; plugins.updater in tauri.conf.json). With
+/// `install`, downloads, verifies the signature against the public key built into the app, swaps the app in place and
+/// restarts. Progress goes to the sidecar as update_status. Only ever asked to install by a click (sidekick.mjs).
 fn update(app: &AppHandle, install: bool) {
     use tauri_plugin_updater::UpdaterExt;
-    if !UPDATES_ENABLED {
-        to_sidecar(app, &json!({ "type": "update_status", "state": "off" }));
+    // One install at a time: a second one would download and swap the app alongside the first.
+    static INSTALLING: AtomicBool = AtomicBool::new(false);
+    if install && INSTALLING.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
@@ -1740,7 +1737,15 @@ fn update(app: &AppHandle, install: bool) {
             }
             to_sidecar(&app, &m);
         };
-        let found = match app.updater() {
+        // Windows: the installer replaces files the sidecar and the helpers have open, and the updater ends this process
+        // without the usual exit events, so they're ended just before it starts.
+        let app2 = app.clone();
+        let builder = app.updater_builder().on_before_exit(move || {
+            sidecar::stop_for_update(&app2);
+            voice::stop_voice(&app2);
+            app2.cleanup_before_exit();
+        });
+        let found = match builder.build() {
             Ok(u) => u.check().await,
             Err(e) => Err(e),
         };
@@ -1760,10 +1765,18 @@ fn update(app: &AppHandle, install: bool) {
                         tokio_sleep(Duration::from_millis(1500)).await;
                         app.restart();
                     }
+                    // The sidecar is already gone (the installer didn't start): a fresh start of this version.
+                    Err(e) if sidecar::QUITTING.load(Ordering::SeqCst) => {
+                        eprintln!("update: {e}");
+                        app.restart();
+                    }
                     Err(e) => status("error", json!({ "error": e.to_string() })),
                 }
             }
             Err(e) => status("error", json!({ "error": e.to_string() })),
+        }
+        if install {
+            INSTALLING.store(false, Ordering::SeqCst);
         }
     });
 }
@@ -1945,7 +1958,7 @@ fn main() {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
-        // The updater plugin isn't registered: updates are off (UPDATES_ENABLED) and there is no signing key or feed.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))

@@ -45,4 +45,6 @@ if [ "$(uname)" = "Darwin" ] && [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
 fi
 # ./build.sh release --target <triple> builds for one target (used by the release workflow).
 MODE="${1:-}"; [ $# -gt 0 ] && shift
+# With the update key (TAURI_SIGNING_PRIVATE_KEY) the bundles the in-app updater downloads are made and signed too.
+[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || set -- --config '{"bundle":{"createUpdaterArtifacts":true}}' "$@"
 if [ "$MODE" = "dev" ]; then cargo build; else cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} "$@"; fi

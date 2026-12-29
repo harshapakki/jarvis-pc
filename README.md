@@ -37,7 +37,7 @@ Download the newest version from [Releases](https://github.com/harshapakki/jarvi
 - **Mac with Apple silicon:** `Jarvis-macos-arm64.dmg`. The app isn't signed with an Apple Developer ID, so the first time, allow it under System Settings → Privacy & Security.
 - **Windows, 64-bit:** `Jarvis-windows-x64-setup.exe`. It isn't signed either, so SmartScreen may ask first: choose More info, then Run anyway.
 
-Installing a newer version keeps your settings, history and sign-ins.
+From 1.0.2 on, Jarvis tells you about a new version and installs it when you click **Install and restart** (panel → General → Updates). Your settings, history and sign-ins stay.
 
 ### Build it yourself
 

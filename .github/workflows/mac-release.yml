@@ -5,6 +5,12 @@
 # The Mac app is ad-hoc signed (no Apple Developer ID), so macOS asks people to allow a browser-downloaded copy in
 # Privacy & Security. The Windows installer isn't signed, so SmartScreen may ask first. get.sh and get.ps1 download
 # these asset names, so keep them in step.
+#
+# Updates: each build also makes what the in-app updater downloads, signed with TAURI_SIGNING_PRIVATE_KEY, and latest.json
+# lists them. Before anything is released, an older copy updates itself to this one (scripts/update-test.mjs).
+#
+# Optional: MACOS_CERT_P12 and MACOS_CERT_PASSWORD (the "Jarvis Self-Signed" code-signing certificate, a base64 .p12) sign
+# the Mac app, so the permissions people gave Jarvis survive updates. Without them each version looks like a new app.
 name: Installers
 
 # Which of GitHub's Macs builds it. Any of them makes the same Apple silicon app; its Apple silicon machines are often
@@ -69,7 +75,9 @@ jobs:
           - target: aarch64-apple-darwin
             asset: Jarvis-macos-arm64.dmg
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
+    env:
+      HAS_SELF_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
     defaults:
       run:
         shell: bash
@@ -96,12 +104,41 @@ jobs:
           rustup target add ${{ matrix.target }}
           cargo install tauri-cli --version "^2" --locked
 
+      # No Developer ID: the stable self-signed certificate into a throwaway keychain (removed at the end of the job).
+      # It's untrusted, so `find-identity -v` hides it; it's found without -v and passed to Tauri by SHA-1, and Tauri
+      # signs the app and every helper in Contents/MacOS with it (hardened runtime, Jarvis.entitlements).
+      - name: Import the self-signed signing certificate
+        if: env.HAS_SELF_CERT == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/build.keychain-db"
+          KCPW=$(openssl rand -hex 24)
+          echo "::add-mask::$KCPW"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          ID=$(security find-identity -p codesigning "$KC" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Jarvis Self-Signed".*/\1/p' | head -1)
+          [ -n "$ID" ] || { echo "::error::No \"Jarvis Self-Signed\" code-signing identity in MACOS_CERT_P12"; exit 1; }
+          echo "Signing with Jarvis Self-Signed ($ID)"
+          echo "APPLE_SIGNING_IDENTITY=$ID" >> "$GITHUB_ENV"
+
       - name: Build
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_BUNDLES: app,dmg
           # Tauri skips the Finder layout step (background, icon spots) when CI=true; Actions runners can run it.
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
-        run: ./build.sh release --target ${{ matrix.target }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing"; exit 1; }
+          ./build.sh release --target ${{ matrix.target }}
 
       - name: Check the app signature and DMG layout
         run: |
@@ -121,17 +158,43 @@ jobs:
           done
           hdiutil detach -quiet "$MNT"
           [ $ok -eq 1 ]
+          cp "$(ls $B/macos/*.app.tar.gz | head -1)" Jarvis-macos-arm64.app.tar.gz
+          cp "$(ls $B/macos/*.app.tar.gz.sig | head -1)" Jarvis-macos-arm64.app.tar.gz.sig
+
+      # The same app as version 0.9.0, asking the update test for updates instead of GitHub.
+      - name: Build an older copy for the update test
+        env:
+          TAURI_BUNDLES: app
+        run: |
+          mv src-tauri/target/${{ matrix.target }}/release/bundle bundle-done
+          export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
+          (cd src-tauri && cargo tauri build --bundles app --target ${{ matrix.target }} --config '{"version":"0.9.0","plugins":{"updater":{"endpoints":["http://127.0.0.1:8765/latest.json"],"dangerousInsecureTransportProtocol":true}}}')
+          ditto -c -k --keepParent src-tauri/target/${{ matrix.target }}/release/bundle/macos/Jarvis.app old-app.zip
+
+      - name: Remove the signing keychain
+        if: always() && env.HAS_SELF_CERT == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-test-mac
+          path: showcase/tauri/old-app.zip
+          if-no-files-found: error
+          retention-days: 1
 
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
-          path: showcase/tauri/${{ matrix.asset }}
+          path: |
+            showcase/tauri/${{ matrix.asset }}
+            showcase/tauri/Jarvis-macos-arm64.app.tar.gz
+            showcase/tauri/Jarvis-macos-arm64.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 7
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -187,8 +250,12 @@ jobs:
 
       - name: Build
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_BUNDLES: nsis
-        run: ./build.sh release --target x86_64-pc-windows-msvc
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing"; exit 1; }
+          ./build.sh release --target x86_64-pc-windows-msvc
 
       # CI only runs the debug build; this installs the real installer the way users do (silently, per user) and checks
       # every part landed, the helpers start from where they were installed, and the app starts its sidecar.
@@ -231,14 +298,62 @@ jobs:
           "The installed Jarvis started its sidecar (pid $($run.Id))"
 
       - name: Name the installer
-        run: cp "$(ls src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe | head -1)" Jarvis-windows-x64-setup.exe
+        run: |
+          N=src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis
+          cp "$(ls $N/*-setup.exe | head -1)" Jarvis-windows-x64-setup.exe
+          cp "$(ls $N/*-setup.exe.sig | head -1)" Jarvis-windows-x64-setup.exe.sig
+
+      # The same app as version 0.9.0, asking the update test for updates instead of GitHub.
+      - name: Build an older copy for the update test
+        run: |
+          rm -rf src-tauri/target/x86_64-pc-windows-msvc/release/bundle
+          (cd src-tauri && cargo tauri build --bundles nsis --target x86_64-pc-windows-msvc --config '{"version":"0.9.0","plugins":{"updater":{"endpoints":["http://127.0.0.1:8765/latest.json"],"dangerousInsecureTransportProtocol":true}}}')
+
+      - name: Update the older copy to this version
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode) { throw "The older copy's installer failed (exit code $($p.ExitCode))" }
+          $app = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Jarvis'), (Join-Path $env:ProgramFiles 'Jarvis') -Filter jarvis.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $ver = node -p "require('./src-tauri/tauri.conf.json').version"
+          node ../../.github/scripts/update-test.mjs $app.FullName (Join-Path $app.DirectoryName 'sidecar/sidekick.mjs') Jarvis-windows-x64-setup.exe windows-x86_64 $ver
+          if ($LASTEXITCODE) { throw 'The update test failed' }
 
       - uses: actions/upload-artifact@v7
         with:
           name: Jarvis-windows-x64-setup.exe
-          path: showcase/tauri/Jarvis-windows-x64-setup.exe
+          path: |
+            showcase/tauri/Jarvis-windows-x64-setup.exe
+            showcase/tauri/Jarvis-windows-x64-setup.exe.sig
           if-no-files-found: error
           retention-days: 7
+
+  # The same update test on a Mac. It needs an Apple silicon machine, and those are often all taken, so it isn't waited for
+  # and can't stop a release: look at it before publishing.
+  mac-update:
+    needs: build
+    runs-on: macos-26
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          pattern: '{Jarvis-macos-arm64.dmg,update-test-mac}'
+          merge-multiple: true
+
+      - name: Update the older copy to this version
+        run: |
+          ditto -x -k files/old-app.zip /Applications
+          A=/Applications/Jarvis.app/Contents
+          node .github/scripts/update-test.mjs "$A/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' $A/Info.plist)" "$A/Resources/sidecar/sidekick.mjs" files/Jarvis-macos-arm64.app.tar.gz darwin-aarch64 "$(node -p "require('./showcase/tauri/src-tauri/tauri.conf.json').version")"
+          codesign --verify --deep --strict /Applications/Jarvis.app
 
   # Only when the tests and both builds passed. A job of its own, so only it can write to releases.
   release:
@@ -255,6 +370,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: installers
+          pattern: Jarvis-*
           merge-multiple: true
 
       - name: Attach to a draft release
@@ -268,4 +384,8 @@ jobs:
             exit 1
           fi
           [ "$DRAFT" = true ] || gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Jarvis $TAG" --generate-notes
-          gh release upload "$TAG" installers/Jarvis-macos-arm64.dmg installers/Jarvis-windows-x64-setup.exe --clobber
+          cd installers
+          gh release upload "$TAG" Jarvis-macos-arm64.dmg Jarvis-windows-x64-setup.exe Jarvis-macos-arm64.app.tar.gz --clobber
+          gh release view "$TAG" --json assets > ../assets.json
+          node ../.github/scripts/update-feed.mjs . ../assets.json latest.json
+          gh release upload "$TAG" latest.json --clobber
